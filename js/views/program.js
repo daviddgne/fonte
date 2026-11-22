@@ -194,7 +194,7 @@ export const actions = {
   'ed-add': el => pickerSheet('Ajouter un exercice', exId => {
     const s = getSession(el.dataset.sid);
     const ex = getEx(exId);
-    s.items.push({ uid: newUid(), ex: exId, sets: 3, reps: [8, 12], rest: ex.kind === 'barbell' ? 150 : 90, increment: ex.increment || state.settings.defaultIncrement });
+    s.items.push({ uid: newUid(), ex: exId, sets: 3, reps: [8, 12], rest: 90, increment: ex.increment || state.settings.defaultIncrement });
     save(); rerender(); toast(`${esc(ex.name)} ajouté`);
   }),
   'ed-change': el => pickerSheet('Changer d’exercice', exId => {

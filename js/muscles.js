@@ -23,6 +23,7 @@ export const MUSCLES = {
   quads:           { label: 'Quadriceps', group: 'Quadriceps', shapes: [10] },
   hamstrings:      { label: 'Ischio-jambiers', group: 'Ischios', shapes: [11] },
   glutes:          { label: 'Grand fessier', group: 'Fessiers', shapes: [8] },
+  gluteMed:        { label: 'Moyen et petit fessier (haut et côté de la fesse)', group: 'Fessiers', shapes: [8] },
   adductors:       { label: 'Adducteurs (grand adducteur)', group: 'Adducteurs', shapes: ['adductors'] },
   calves:          { label: 'Gastrocnémiens (jumeaux)', group: 'Mollets', shapes: [7] },
   soleus:          { label: 'Soléaire', group: 'Mollets', shapes: [15] }

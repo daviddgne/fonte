@@ -1,6 +1,8 @@
 // Point d'entrée : routeur, délégation d'événements, ticker, service worker.
-import { state, save, requestPersistence } from './store.js';
-import { closeSheet, fmtClock, $$, go, toast } from './ui.js';
+import { state, save, requestPersistence, getEx } from './store.js';
+import { closeSheet, fmtClock, $$, go, toast, sheet, icon, esc, haptic } from './ui.js';
+import { suggestedNext, shortsUrl, shortsQuery, loadMode, LOAD_MODES } from './views/common.js';
+import { autoBackup, backupPending } from './sync.js';
 import * as Home from './views/home.js';
 import * as Session from './views/session.js';
 import * as Workout from './views/workout.js';
@@ -21,10 +23,47 @@ const routes = [
   [/^\/program$/, Program.render],
   [/^\/edit\/([^/]+)$/, (m) => Program.renderEditor({ id: m[1] })],
   [/^\/library$/, Library.render],
-  [/^\/settings$/, Settings.render]
+  [/^\/settings$/, Settings.render],
+  // Raccourci de l'icône Android : démarre (ou reprend) la séance suggérée.
+  [/^\/next$/, () => { setTimeout(() => { if (state.active) go('#/workout'); else { history.replaceState(null, '', '#/'); Workout.startWorkout(suggestedNext()); } }, 0); return Home.render(); }]
 ];
 
-const ACTIONS = Object.assign({}, Workout.actions, Exercise.actions, History.actions, Program.actions, Library.actions, Settings.actions, {
+// Menu de l'appui long sur un exercice (hors séance : détail de séance, bibliothèque).
+function exMenu(id) {
+  const ex = getEx(id);
+  const hasHist = state.history.some(h => h.entries.some(e => e.ex === id && e.sets.length));
+  sheet(`<h3>${esc(ex.name)}</h3><div class="opt-list">
+    <button class="opt" data-a="go" data-href="#/ex/${encodeURIComponent(id)}">${icon('info')}<div>Fiche de l’exercice</div></button>
+    <a class="opt" href="${shortsUrl(shortsQuery(ex))}" target="_blank" rel="noopener">${icon('video')}<div>Vidéo courte (Shorts)</div></a>
+    ${hasHist ? `<button class="opt" data-a="go" data-href="#/progress/${encodeURIComponent(id)}">${icon('chart')}<div>Ma progression</div></button>` : ''}
+    ${ex.load !== 'none' ? `<button class="opt" data-a="wk-loadmode" data-ex="${esc(id)}">${icon('dumbbell')}<div>Type de charge<small>${esc(LOAD_MODES[loadMode(ex)])}</small></div></button>` : ''}
+  </div>`);
+}
+
+// Appui long (≈ 0,5 s) : options contextuelles.
+const LONG = {
+  'lp-session': el => Home.sessionMenu(el.dataset.id),
+  'lp-wkitem': el => Workout.exerciseMenu(el.dataset.uid),
+  'lp-ex': el => exMenu(el.dataset.ex)
+};
+let lp = null, lpFired = false;
+document.addEventListener('pointerdown', e => {
+  lpFired = false;
+  const el = e.target.closest('[data-lp]');
+  if (!el || !LONG[el.dataset.lp]) return;
+  const x = e.clientX, y = e.clientY;
+  lp = { el, x, y, t: setTimeout(() => { lpFired = true; lp = null; haptic(25); LONG[el.dataset.lp](el); }, 500) };
+});
+const lpCancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+document.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); });
+document.addEventListener('pointerup', lpCancel);
+document.addEventListener('pointercancel', lpCancel);
+document.addEventListener('scroll', lpCancel, { passive: true });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-lp]')) e.preventDefault(); });
+// Le clic qui suit un appui long ne doit pas déclencher l'action normale.
+document.addEventListener('click', e => { if (lpFired) { lpFired = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
+const ACTIONS = Object.assign({}, Workout.actions, Exercise.actions, History.actions, Program.actions, Library.actions, Settings.actions, Home.actions, {
   'go': el => go(el.dataset.href),
   'notice-ok': () => { delete state.prefs.programNotice; save(); renderRoute(); },
   'back': () => { if (history.length > 1) history.back(); else go('#/'); },
@@ -101,7 +140,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if (location.hash.startsWith('#/workout')) Workout.keepAwake(true);
     Workout.tick();
-  } else save();
+  } else { save(); Workout.syncRestToSW(); }
 });
 window.addEventListener('pagehide', () => save());
 
@@ -110,14 +149,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js', { type: 'module' }).catch(err => console.warn('SW non enregistré', err));
   });
-  // Nouvelle version installée : rechargement immédiat, sauf pendant une séance (appliquée au lancement suivant).
-  let hadController = !!navigator.serviceWorker.controller, reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController) { hadController = true; return; }
-    if (reloading) return;
-    if (location.hash.startsWith('#/workout')) { toast('Mise à jour installée : elle s’appliquera au prochain lancement.'); return; }
-    reloading = true; save(); location.reload();
-  });
+  // Le rechargement après mise à jour est piloté par le service worker (voir sw.js, « activate »).
+  window.addEventListener('pagehide', () => save());
 }
 requestPersistence();
 renderRoute();
+
+// Sauvegarde GitHub en attente (séance terminée hors connexion, par exemple) : nouvel essai au lancement.
+if (backupPending() && navigator.onLine) {
+  setTimeout(() => autoBackup('Sauvegarde (rattrapage)').then(ok => { if (ok) toast('Dernière séance sauvegardée sur GitHub'); }), 2500);
+}

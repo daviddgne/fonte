@@ -1,17 +1,19 @@
 // Écran « Séance en cours » + moteur d'exécution (chrono, repos, supersets, alertes).
-import { state, save, getSession, getEx, allExercises, currentPhase, cycleWeek } from '../store.js';
-import { blocks, effectiveSets, nextStep, afterSet, progress, doneSets, totalSets, doneCount, suggestion, prefill, warmupSets, platesPerSide, summarize, roundTo } from '../engine.js';
-import { icon, esc, fmtClock, fmtRest, fmtLb, fmtDateShort, toast, sheet, closeSheet, confirmSheet, haptic, go, rerender, $, num } from '../ui.js';
-import { repsLabel } from './common.js';
-import { warmupFor } from '../data/program.js';
+import { state, save, getSession, getEx, allExercises, currentPhase, cycleWeek, setLoadMode } from '../store.js';
+import { blocks, effectiveSets, nextStep, afterSet, progress, doneSets, totalSets, doneCount, suggestion, prefill, warmupSets, platesPerSide, summarize, roundTo, painStreak, stagnation } from '../engine.js';
+import { icon, esc, fmtClock, fmtRest, fmtLb, fmtDateShort, toast, sheet, closeSheet, confirmSheet, haptic, go, rerender, $, $$, num } from '../ui.js';
+import { repsLabel, LOAD_MODES, loadMode, shortsUrl, shortsQuery, PAIN_ZONES, PAIN_LEVELS, SIDES, painText, MOODS } from './common.js';
+import { warmupFor, PAIN_WARMUPS } from '../data/program.js';
+import { autoBackup } from '../sync.js';
 
 const PLATE_EX = new Set(['squat', 'bench', 'deadlift', 'rdl', 'inclinebench', 'frontsquat', 'hipthrust']);
 const RING_C = 2 * Math.PI * 90;
+const FEELS = { easy: 'Facile', ok: 'Correct', hard: 'À fond' };
 
-let draft = { key: null, load: 0, reps: 0, pain: false };
+let draft = { key: null, load: 0, reps: 0, pain: false, feel: null };
 
 // ───── Démarrage ─────
-export async function startWorkout(sessionId) {
+export async function startWorkout(sessionId, { noWarmup = false } = {}) {
   const s = getSession(sessionId);
   if (!s || !s.items.length) { toast('Cette séance ne contient aucun exercice.'); return; }
   if (state.active) {
@@ -19,19 +21,24 @@ export async function startWorkout(sessionId) {
     const ok = await confirmSheet('Une séance est déjà en cours', `« ${esc(state.active.sessionName)} » n’est pas terminée. La remplacer ? Les séries déjà notées seront perdues si tu ne l’enregistres pas avant.`, 'Remplacer', true);
     if (!ok) return;
   }
+  // Notification de fin de repos quand l'app est en arrière-plan : autorisation demandée une seule fois.
+  if (state.settings.notify && 'Notification' in window && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch (e) { /* ignoré */ }
+  }
   const phase = currentPhase();
   state.active = {
     id: 'w' + Date.now().toString(36),
     sessionId: s.id, sessionName: s.name, startedAt: Date.now(),
     week: cycleWeek(), phaseName: phase.name, phaseRir: phase.rir,
     deload: phase.loadFactor && state.settings.deloadAuto ? phase.loadFactor : null,
-    stage: state.settings.warmupGuide ? 'warmup' : 'sets',
-    warm: { done: [], timer: null },
+    stage: state.settings.warmupGuide && !noWarmup ? 'warmup' : 'sets',
+    warm: { done: [], timer: null }, warmExtra: recentPainZones(),
+    checkinDone: false, checkin: {},
     items: s.items.map(it => {
       const ex = getEx(it.ex);
       return { uid: it.uid, ex: it.ex, name: ex.name, note: it.note || '', sets: effectiveSets(it.sets, phase, true), plannedSets: it.sets, reps: [...it.reps], rest: it.rest, ss: it.ss || null, warmup: !!it.warmup, load: it.load ?? null, increment: it.increment || ex.increment || state.settings.defaultIncrement };
     }),
-    log: {}, focus: null, rest: null, notes: ''
+    log: {}, focus: null, pick: null, rest: null, notes: ''
   };
   draft = { key: null };
   save();
@@ -39,11 +46,32 @@ export async function startWorkout(sessionId) {
   go('#/workout');
 }
 
+// Zones douloureuses des 14 derniers jours → exercices de mobilité ajoutés à l'échauffement.
+function recentPainZones() {
+  const since = Date.now() - 14 * 86400000;
+  const zones = new Set();
+  for (const h of state.history) if (h.start >= since) for (const e of h.entries) for (const s of e.sets) if (s.pain && s.pain.zone && PAIN_WARMUPS[s.pain.zone]) zones.add(s.pain.zone);
+  const names = new Set();
+  return [...zones].filter(z => { const n = PAIN_WARMUPS[z].name; if (names.has(n)) return false; names.add(n); return true; });
+}
+function warmSteps(w) {
+  return [...warmupFor(w.sessionId).steps, ...(w.warmExtra || []).filter(z => PAIN_WARMUPS[z]).map(z => ({ ...PAIN_WARMUPS[z], extra: PAIN_ZONES[z] }))];
+}
+
+// Étape affichée : exercice choisi (onglet de superset, plan) sinon l'étape normale.
+function curStep(w) {
+  if (w.pick) {
+    const it = w.items.find(i => i.uid === w.pick);
+    if (it && doneCount(w, it.uid) < it.sets) return { uid: it.uid, set: doneCount(w, it.uid) + 1 };
+  }
+  return nextStep(w);
+}
+
 // ───── Rendu ─────
 export function render() {
   const w = state.active;
   if (!w) { setTimeout(() => go('#/'), 0); return ''; }
-  const step = nextStep(w);
+  const step = curStep(w);
   const pct = Math.round(progress(w) * 100);
   let html = `<div class="wk-head"><div class="wk-top">
       <a class="icon-btn" href="#/" aria-label="Accueil (la séance continue)">${icon('back')}</a>
@@ -53,71 +81,118 @@ export function render() {
     <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
     <div class="progress-label"><span><b>${doneSets(w)}</b> / ${totalSets(w)} séries</span><span><b>${pct} %</b> de la séance</span></div></div>`;
 
+  if (w.checkinDone === false) html += checkinCard(w);
   html += w.stage === 'warmup' ? warmupCard(w) : step ? currentCard(w, step) : finishedCard(w);
   html += planList(w, w.stage === 'warmup' ? null : step);
   html += restPanel(w);
   return html;
 }
 
+// Ressenti avant la séance : forme sur 10 + humeur (3 visages). Facultatif.
+function checkinCard(w) {
+  const c = w.checkin || {};
+  return `<section class="card checkin">
+    <div class="row between"><b>Comment tu te sens ?</b><button class="link-btn" data-a="ci-skip">Passer</button></div>
+    <div class="small muted mt-s">Forme du jour (1 = épuisé · 10 = au top)</div>
+    <div class="ci-scale">${Array.from({ length: 10 }, (_, i) => `<button class="${c.form === i + 1 ? 'on' : ''}" data-a="ci-form" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>
+    <div class="small muted mt-s">Humeur</div>
+    <div class="ci-moods">${Object.entries(MOODS).map(([k, e]) => `<button class="${c.mood === +k ? 'on' : ''}" data-a="ci-mood" data-v="${k}" aria-label="Humeur ${k} sur 3">${e}</button>`).join('')}</div>
+  </section>`;
+}
+
+const fmtSet = (s, none) => none ? `${s.reps}` : `${num(s.load || 0)}×${s.reps}`;
+
 function currentCard(w, step) {
   const it = w.items.find(i => i.uid === step.uid);
   const ex = getEx(it.ex);
+  const mode = loadMode(ex);
+  const none = mode === 'none';
   const sugg = { ...suggestion(state.history, it, it.increment) };
   if (w.deload && sugg.load > 0) { sugg.load = Math.max(0, roundTo(sugg.load * w.deload, it.increment || 5)); sugg.deload = true; }
   const key = `${it.uid}:${step.set}`;
   if (draft.key !== key) {
     const p = prefill(w, it, sugg);
-    const load = p.load || (PLATE_EX.has(it.ex) ? state.settings.barWeight : 0);
-    draft = { key, load, reps: p.reps, pain: false };
+    const load = none ? 0 : p.load || (PLATE_EX.has(it.ex) ? state.settings.barWeight : 0);
+    draft = { key, load, reps: p.reps, pain: false, feel: null };
   }
   const bl = blocks(w.items).find(b => b.items.some(i => i.uid === it.uid));
+  const first = doneCount(w, it.uid) === 0;
+
+  // Superset : onglets pour voir (ou faire d'abord) l'autre exercice.
   let ssHtml = '';
   if (bl.superset) {
-    const pos = bl.items.findIndex(i => i.uid === it.uid);
-    const others = bl.items.filter(i => i.uid !== it.uid).map(i => esc(i.name)).join(' + ');
     const chained = w.lastChain === it.uid;
-    ssHtml = `<div class="ss-banner ${chained ? 'chain-banner' : ''}">${icon('bolt', 's')} ${chained ? 'Enchaîne sans repos — ' : ''}Superset ${pos + 1}/${bl.items.length} · avec ${others}</div>`;
+    ssHtml = `<div class="ss-banner ${chained ? 'chain-banner' : ''}">${icon('bolt', 's')} ${chained ? 'Enchaîne sans repos' : 'Superset'} · touche l’autre exercice pour le voir ou le faire en premier</div>
+      <div class="ss-tabs">${bl.items.map((x, k) => {
+        const d = doneCount(w, x.uid), full = d >= x.sets;
+        return `<button class="ss-tab ${x.uid === it.uid ? 'on' : ''}" data-a="wk-pick" data-uid="${x.uid}" ${full ? 'disabled' : ''}><b>${k + 1}. ${esc(x.name)}</b><small>${full ? '✓ terminé' : `${d}/${x.sets} séries`}</small></button>`;
+      }).join('')}</div>`;
   }
-  const loadLabel = ex.load === 'perDb' ? 'Charge / haltère' : ex.load === 'body' ? 'Lest' : 'Charge';
+
+  // Alertes avant la première série : douleurs répétées, stagnation.
+  let alerts = '';
+  if (first && painStreak(state.history, it.ex) >= 2 && !w.painAck?.[it.uid]) {
+    const alts = (ex.alts || []).map(getEx).filter(a => !a.missing).slice(0, 2);
+    alerts += `<div class="card warn-card mt-s"><b>${icon('alert', 's')} Douleur aux 2 dernières séances</b>
+      <p class="small muted">Sur cet exercice. Tu peux le remplacer aujourd’hui (ou dans le programme). C’est toi qui choisis.</p>
+      <div class="opt-list">${alts.map(a => `<button class="opt" data-a="wk-swap-pick" data-uid="${it.uid}" data-ex="${esc(a.id)}">${icon('swap')}<div>${esc(a.name)}<small>${esc(a.equipment || '')}</small></div></button>`).join('')}
+      <button class="opt" data-a="wk-swap" data-uid="${it.uid}">${icon('list')}<div>Voir toutes les alternatives</div></button>
+      <button class="opt" data-a="wk-pain-keep" data-uid="${it.uid}">${icon('check')}<div>Garder l’exercice<small>Écoute tes sensations ; arrête si ça revient.</small></div></button></div></div>`;
+  }
+  const stag = first && !sugg.deload && !w.stagAck?.[it.uid] ? stagnation(state.history, it.ex) : null;
+  if (stag) {
+    alerts += `<div class="card mt-s stag"><b>${icon('chart', 's')} Pas de progrès depuis ${stag.sessions} séances</b>
+      <p class="small muted">Repère pratique : baisse d’environ 10 % et remonte progressivement, ou change de variante.</p>
+      <div class="row gap mt-s">${none ? '' : `<button class="btn small soft" data-a="wk-reset10" data-uid="${it.uid}">−10 % aujourd’hui</button>`}
+      <button class="btn small soft" data-a="wk-swap" data-uid="${it.uid}">Variante</button>
+      <button class="btn small ghost" data-a="wk-stag-ok" data-uid="${it.uid}">Ignorer</button></div></div>`;
+  }
+
   const last = sugg.last;
   let lastHtml = '';
   if (last) {
-    const sets = last.sets.map(s => `${num(s.load || 0)}×${s.reps}${s.pain ? '⚠' : ''}`).join(' · ');
+    const sets = last.sets.map(s => `${fmtSet(s, none)}${s.pain ? '⚠' : ''}`).join(' · ');
+    const target = none ? `${sugg.reps[Math.min(step.set - 1, sugg.reps.length - 1)]} reps` : `${fmtLb(sugg.load)} × ${sugg.reps[Math.min(step.set - 1, sugg.reps.length - 1)]} reps`;
     const sl = sugg.reason === 'increase' ? `<div class="sugg">↑ Objectif : ${fmtLb(sugg.load)} × ${it.reps[0]}+ (haut de fourchette atteint)</div>`
+      : sugg.reason === 'easy' ? `<div class="sugg">↑ Objectif : ${fmtLb(sugg.load)} × ${it.reps[0]}+ (séries jugées faciles la dernière fois)</div>`
+      : sugg.reason === 'harder' ? `<div class="sugg">↑ Haut de fourchette atteint partout : ${esc(ex.harder || 'passe à une variante plus difficile (voir la fiche).')}</div>`
       : sugg.reason === 'pain' ? `<div class="sugg pain">Douleur signalée la dernière fois : pas d’augmentation. Écoute tes sensations.</div>`
-      : `<div class="sugg">→ Objectif : ${fmtLb(sugg.load)} × ${sugg.reps[Math.min(step.set - 1, sugg.reps.length - 1)]} reps</div>`;
+      : `<div class="sugg">→ Objectif : ${target}</div>`;
     const slFinal = sugg.deload ? `<div class="sugg pain">Semaine de décharge : objectif ${fmtLb(sugg.load)} (charge −${Math.round((1 - w.deload) * 100)} %), ${esc(w.phaseRir)}.</div>` : sl;
-    lastHtml = `<div class="last-perf">Dernière fois (${esc(fmtDateShort(last.date))}) : <b class="num">${sets}</b> lb${slFinal}</div>`;
+    lastHtml = `<div class="last-perf">Dernière fois (${esc(fmtDateShort(last.date))}) : <b class="num">${sets}</b>${none ? ' reps' : ' lb'}${slFinal}</div>`;
   } else {
-    lastHtml = `<div class="last-perf">Première fois : choisis une charge qui laisse ${esc(w.phaseRir)}.</div>`;
+    lastHtml = `<div class="last-perf">Première fois : ${none ? 'note simplement tes répétitions' : 'choisis une charge'} en gardant ${esc(w.phaseRir)}.</div>`;
   }
-  const warm = it.warmup && doneCount(w, it.uid) === 0 ? `<div id="ramp">${rampHtml(it, draft.load)}</div>` : '';
+  const warm = !none && it.warmup && first ? `<div id="ramp">${rampHtml(it, draft.load)}</div>` : '';
   const plates = PLATE_EX.has(it.ex) ? platesHtml(draft.load) : '';
-  const done = (w.log[it.uid] || []).map((s, i) => `<button class="done-set ${s.pain ? 'pain' : ''}" data-a="wk-editset" data-uid="${it.uid}" data-i="${i}">S${i + 1} · ${num(s.load || 0)}×${s.reps}${s.pain ? ' ⚠' : ''}</button>`).join('');
+  const done = (w.log[it.uid] || []).map((s, i) => `<button class="done-set ${s.pain ? 'pain' : ''}" data-a="wk-editset" data-uid="${it.uid}" data-i="${i}">S${i + 1} · ${fmtSet(s, none)}${s.pain ? ' ⚠' : ''}</button>`).join('');
+  const loadStepper = none ? '' : `<div class="stepper"><label for="in-load">${mode === 'perDb' ? 'Charge / haltère' : mode === 'body' ? 'Lest' : 'Charge'} (lb)</label>
+        <input id="in-load" data-c="wk-input" data-input data-f="load" inputmode="decimal" type="text" value="${num(draft.load || 0)}" aria-label="Charge en livres">
+        <button class="unit mode-btn" data-a="wk-loadmode" data-ex="${esc(ex.id)}">${esc(LOAD_MODES[mode])} ▾</button>
+        <div class="ctrl"><button data-a="wk-step" data-f="load" data-d="-1" aria-label="Diminuer la charge">${icon('minus')}</button>
+        <button data-a="wk-step" data-f="load" data-d="1" aria-label="Augmenter la charge">${icon('plus')}</button></div></div>`;
   return `<section class="cur card" aria-live="polite">
     ${ssHtml}
     <div class="setno">Série ${step.set} sur ${it.sets}</div>
-    <div class="row gap" style="align-items:flex-start"><h2 class="cur-name grow">${esc(it.name)}</h2></div>
-    <div class="set-meta"><span>Objectif <b>${repsLabel(it)} reps</b></span><span>Repos <b>${fmtRest(bl.superset ? Math.max(...bl.items.map(i => i.rest)) : it.rest)}</b></span>${ex.load === 'perDb' ? '<span>charge par haltère</span>' : ''}${it.note ? `<span class="accent">${esc(it.note)}</span>` : ''}</div>
-    ${lastHtml}${warm}
-    <div class="steppers">
-      <div class="stepper"><label for="in-load">${loadLabel} (lb)</label>
-        <input id="in-load" data-c="wk-input" data-input data-f="load" inputmode="decimal" type="text" value="${num(draft.load || 0)}" aria-label="Charge en livres">
-        <span class="unit">pas de ${num(it.increment)} lb</span>
-        <div class="ctrl"><button data-a="wk-step" data-f="load" data-d="-1" aria-label="Diminuer la charge">${icon('minus')}</button>
-        <button data-a="wk-step" data-f="load" data-d="1" aria-label="Augmenter la charge">${icon('plus')}</button></div></div>
+    <div class="row gap" style="align-items:flex-start"><h2 class="cur-name grow" data-lp="lp-wkitem" data-uid="${it.uid}">${esc(it.name)}</h2></div>
+    <div class="set-meta"><span>Objectif <b>${repsLabel(it)} reps</b></span><span>Repos <b>${fmtRest(bl.superset ? Math.max(...bl.items.map(i => i.rest)) : it.rest)}</b></span>${none ? '' : `<span>pas de ${num(it.increment)} lb</span>`}${it.note ? `<span class="accent">${esc(it.note)}</span>` : ''}</div>
+    ${alerts}${lastHtml}${warm}
+    <div class="steppers ${none ? 'one' : ''}">
+      ${loadStepper}
       <div class="stepper"><label for="in-reps">Répétitions</label>
         <input id="in-reps" data-c="wk-input" data-input data-f="reps" inputmode="numeric" type="text" value="${draft.reps}" aria-label="Répétitions effectuées">
-        <span class="unit">${getEx(it.ex).unilateral ? 'par jambe' : 'effectuées'}</span>
+        <span class="unit">${ex.unilateral ? 'par côté' : 'effectuées'}</span>
         <div class="ctrl"><button data-a="wk-step" data-f="reps" data-d="-1" aria-label="Moins de répétitions">${icon('minus')}</button>
         <button data-a="wk-step" data-f="reps" data-d="1" aria-label="Plus de répétitions">${icon('plus')}</button></div></div>
     </div>
     <div class="plates" id="plates">${plates}</div>
+    <div class="feel" role="group" aria-label="Ressenti de la série (facultatif)"><span class="small muted">Ressenti</span>${Object.entries(FEELS).map(([k, v]) => `<button class="chip ${draft.feel === k ? 'sel' : ''}" data-a="wk-feel" data-v="${k}">${v}</button>`).join('')}</div>
     <button class="btn primary big validate" data-a="wk-validate">${icon('check')} Valider la série ${step.set}</button>
     <div class="cur-actions">
       <button data-a="go" data-href="#/ex/${encodeURIComponent(it.ex)}?from=workout">${icon('info')}Fiche</button>
+      <a href="${shortsUrl(shortsQuery(ex))}" target="_blank" rel="noopener">${icon('video')}Short</a>
       <button data-a="wk-swap" data-uid="${it.uid}">${icon('swap')}Remplacer</button>
-      <button data-a="wk-pain" class="${draft.pain ? 'on' : ''}" aria-pressed="${draft.pain}">${icon('alert')}Douleur</button>
+      <button data-a="wk-pain" class="${draft.pain ? 'on' : ''}" aria-pressed="${!!draft.pain}">${icon('alert')}${draft.pain ? 'Noté' : 'Douleur'}</button>
       <button data-a="wk-more" data-uid="${it.uid}">${icon('dots')}Plus</button>
     </div>
     ${done ? `<div class="done-sets">${done}</div>` : ''}
@@ -149,9 +224,10 @@ function platesHtml(load) {
 // ───── Échauffement guidé ─────
 function warmupCard(w) {
   const wu = warmupFor(w.sessionId);
+  const steps = warmSteps(w);
   const done = new Set(w.warm?.done || []);
   const t = w.warm?.timer;
-  const rows = wu.steps.map((s, i) => {
+  const rows = steps.map((s, i) => {
     const on = done.has(i);
     let timer = '';
     if (s.timer) {
@@ -160,16 +236,16 @@ function warmupCard(w) {
         timer = `<div class="wu-timer"><span id="warm-timer" class="num">${remain > 0 ? fmtClock(remain) : 'Fini'}</span><button class="btn small" data-a="wu-timer-stop">Arrêter</button></div>`;
       } else timer = `<button class="btn small soft wu-timer-btn" data-a="wu-timer" data-i="${i}">${icon('play', 's')} ${fmtClock(s.timer)}</button>`;
     }
-    const demo = s.q ? `<a class="wu-demo" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.q)}" target="_blank" rel="noopener">Démo ${icon('chevron', 's')}</a>` : '';
+    const demo = s.q ? `<a class="wu-demo" href="${shortsUrl(s.q)}" target="_blank" rel="noopener">Short ${icon('chevron', 's')}</a>` : '';
     return `<div class="wu-step ${on ? 'done' : ''}">
       <button class="wu-check" data-a="wu-toggle" data-i="${i}" aria-pressed="${on}" aria-label="Fait : ${esc(s.name)}">${on ? icon('check', 's') : ''}</button>
-      <div class="grow" data-a="wu-toggle" data-i="${i}"><b>${esc(s.name)}</b>${s.band ? ' <span class="chip">élastique</span>' : ''}
+      <div class="grow" data-a="wu-toggle" data-i="${i}"><b>${esc(s.name)}</b>${s.band ? ' <span class="chip">élastique</span>' : ''}${s.extra ? ` <span class="chip amber">douleur récente : ${esc(s.extra.toLowerCase())}</span>` : ''}
         <div class="small accent">${esc(s.dose)}</div><div class="small muted">${esc(s.how)}</div></div>
       <div class="wu-side">${timer}${demo}</div></div>`;
   }).join('');
-  const n = done.size, total = wu.steps.length;
+  const n = done.size, total = steps.length;
   return `<section class="cur card">
-    <div class="setno">Échauffement · ≈ 9 min · ${n}/${total}</div>
+    <div class="setno">Échauffement · ${n}/${total}</div>
     <h2 class="cur-name">${esc(wu.title)}</h2>
     <p class="small muted">Facultatif et non compté dans la progression. Tout doit rester sans douleur : si le genou ou l’épaule proteste, réduis l’amplitude ou passe l’exercice.</p>
     <div class="wu-list">${rows}</div>
@@ -187,15 +263,16 @@ function finishedCard(w) {
 }
 
 function planList(w, step) {
-  let html = `<div class="section-title">Plan de la séance</div><div class="plan">`;
+  let html = `<div class="section-title">Plan de la séance <span class="tiny faint">· appui long sur un exercice pour les options</span></div><div class="plan">`;
   for (const b of blocks(w.items)) {
     if (b.superset) html += `<div class="ss-group"><div class="ss-label">${icon('bolt', 's')} Superset</div>`;
     for (const it of b.items) {
       const d = doneCount(w, it.uid);
+      const none = loadMode(getEx(it.ex)) === 'none';
       const cls = step && step.uid === it.uid ? 'cur-item' : d >= it.sets ? 'complete' : '';
       const dots = Array.from({ length: it.sets }, (_, k) => `<i class="${k < d ? 'on' : ''}"></i>`).join('');
-      html += `<div class="plan-item ${cls}" data-a="wk-focus" data-uid="${it.uid}">
-        <div class="pname">${esc(it.name)}<small class="num">${it.sets} × ${repsLabel(it)}${d ? ' · ' + (w.log[it.uid] || []).map(s => `${num(s.load || 0)}×${s.reps}`).join(', ') : ''}</small></div>
+      html += `<div class="plan-item ${cls}" data-a="wk-focus" data-lp="lp-wkitem" data-uid="${it.uid}">
+        <div class="pname">${esc(it.name)}<small class="num">${it.sets} × ${repsLabel(it)}${d ? ' · ' + (w.log[it.uid] || []).map(s => fmtSet(s, none)).join(', ') : ''}</small></div>
         <div class="dots">${dots}</div></div>`;
     }
     if (b.superset) html += `</div>`;
@@ -281,11 +358,28 @@ function beep() {
 }
 function alertRestEnd(label) {
   const s = state.settings;
+  if (document.hidden) {
+    // App en arrière-plan : c'est le service worker qui envoie la notification (voir sw.js).
+    // Secours si le service worker ne contrôle pas encore la page.
+    if (s.notify && !navigator.serviceWorker?.controller && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+      navigator.serviceWorker.ready.then(reg => reg.showNotification('Repos terminé', { body: label ? `À toi : ${label}` : 'Série suivante', tag: 'fonte-rest', renotify: true, icon: 'assets/icons/icon-192.png', vibrate: [300, 150, 300, 150, 300] })).catch(() => {});
+    }
+    return;
+  }
   if (s.sound) beep();
   if (s.vibrate) haptic([250, 120, 250]);
-  if (s.notify && document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
-    navigator.serviceWorker.ready.then(reg => reg.showNotification('Repos terminé', { body: label ? `À toi : ${label}` : 'Série suivante', tag: 'fonte-rest', renotify: true, icon: 'assets/icons/icon-192.png', vibrate: [250, 120, 250] })).catch(() => {});
-  }
+}
+
+// Le service worker programme la notification de fin de repos : elle arrive même si l'app est
+// en arrière-plan ou l'écran éteint (pas de son joué par l'app → ta musique ou ton podcast ne sont pas coupés).
+export function syncRestToSW() {
+  try {
+    const c = navigator.serviceWorker?.controller;
+    if (!c) return;
+    const w = state.active, r = w && w.rest;
+    const on = !!(r && !r.alerted && state.settings.notify && 'Notification' in window && Notification.permission === 'granted');
+    c.postMessage({ type: 'rest', endsAt: on ? r.endsAt : 0, label: r ? r.label : '' });
+  } catch (e) { /* ignoré */ }
 }
 
 // ───── Verrouillage de l'écran (Wake Lock) ─────
@@ -299,7 +393,7 @@ export async function keepAwake(on) {
 }
 
 // ───── Actions ─────
-const cur = () => { const w = state.active; const s = w && nextStep(w); return s ? { w, step: s, it: w.items.find(i => i.uid === s.uid) } : null; };
+const cur = () => { const w = state.active; const s = w && curStep(w); return s ? { w, step: s, it: w.items.find(i => i.uid === s.uid) } : null; };
 
 function readInputs() {
   const l = $('#in-load'), r = $('#in-reps');
@@ -313,8 +407,57 @@ function startRest(w, seconds, nextStepObj) {
   w.restMin = false;
 }
 
+// Choix de la douleur : zone (obligatoire), côté (facultatif), intensité (gênante par défaut).
+let pp = { zone: null, side: null, level: 2 };
+function painPickSheet() {
+  pp = { zone: null, side: null, level: 2 };
+  const chips = (a, obj, sel) => Object.entries(obj).map(([k, v]) => `<button class="chip ${String(sel) === k ? 'sel' : ''}" data-a="${a}" data-v="${k}">${esc(v[0].toUpperCase() + v.slice(1))}</button>`).join('');
+  sheet(`<h3>${icon('alert', 's')} Où as-tu mal ?</h3>
+    <div class="chips pp" data-g="zone">${chips('pp-zone', PAIN_ZONES, null)}</div>
+    <div class="small muted mt">Côté (facultatif)</div><div class="chips pp" data-g="side">${chips('pp-side', SIDES, null)}</div>
+    <div class="small muted mt">Intensité</div><div class="chips pp" data-g="level">${chips('pp-level', PAIN_LEVELS, 2)}</div>
+    <button class="btn primary block mt" data-a="pp-ok" id="pp-ok" disabled>Noter la douleur</button>
+    <p class="tiny muted mt-s">Enregistrée avec la série à la validation. Consultable dans Suivi → Douleurs.</p>`);
+}
+function ppSelect(el, key) {
+  const v = el.dataset.v;
+  pp[key] = pp[key] === v && key === 'side' ? null : (key === 'level' ? +v : v);
+  $$(`.chips[data-g="${key}"] .chip`).forEach(c => c.classList.toggle('sel', String(pp[key]) === c.dataset.v));
+  const ok = $('#pp-ok'); if (ok) ok.disabled = !pp.zone;
+}
+
+function loadModeSheet(exId) {
+  const ex = getEx(exId), m = loadMode(ex);
+  sheet(`<h3>Comment noter la charge ?</h3><p class="small muted">${esc(ex.name)} · ce choix est mémorisé pour cet exercice.</p>
+    <div class="opt-list">${Object.entries(LOAD_MODES).filter(([k]) => k !== 'none' || ex.load === 'none').map(([k, v]) => `<button class="opt" data-a="wk-setmode" data-ex="${esc(exId)}" data-m="${k}">${k === m ? icon('check') : icon('dumbbell')}<div>${esc(v)}${k === 'plates' ? '<small>Ex. presse : additionne tous les disques posés, sans compter le chariot.</small>' : k === 'stack' ? '<small>Le chiffre affiché sur la machine, même si les deux jambes ou bras travaillent ensemble.</small>' : ''}</div></button>`).join('')}</div>`);
+}
+
+export function exerciseMenu(uid) {
+  const w = state.active; const it = w.items.find(i => i.uid === uid); if (!it) return;
+  const ex = getEx(it.ex);
+  const d = doneCount(w, uid), full = d >= it.sets;
+  const step = curStep(w);
+  const hasHist = state.history.some(h => h.entries.some(e => e.ex === it.ex && e.sets.length));
+  sheet(`<h3>${esc(it.name)}</h3><div class="opt-list">
+    ${!full && step?.uid !== uid ? `<button class="opt" data-a="wk-focus" data-uid="${uid}">${icon('play')}<div>Faire maintenant</div></button>` : ''}
+    ${!full ? `<button class="opt" data-a="wk-later" data-uid="${uid}">${icon('timer')}<div>Plus tard (machine occupée)<small>Déplace l’exercice en fin de séance.</small></div></button>` : ''}
+    <button class="opt" data-a="wk-swap" data-uid="${uid}">${icon('swap')}<div>Remplacer</div></button>
+    <a class="opt" href="${shortsUrl(shortsQuery(ex))}" target="_blank" rel="noopener">${icon('video')}<div>Vidéo courte (Shorts)</div></a>
+    <button class="opt" data-a="go" data-href="#/ex/${encodeURIComponent(it.ex)}?from=workout">${icon('info')}<div>Fiche de l’exercice</div></button>
+    ${hasHist ? `<button class="opt" data-a="go" data-href="#/progress/${encodeURIComponent(it.ex)}">${icon('chart')}<div>Ma progression</div></button>` : ''}
+    ${ex.load !== 'none' ? `<button class="opt" data-a="wk-loadmode" data-ex="${esc(it.ex)}">${icon('dumbbell')}<div>Type de charge<small>${esc(LOAD_MODES[loadMode(ex)])}</small></div></button>` : ''}
+    <button class="opt" data-a="wk-addset" data-uid="${uid}">${icon('plus')}<div>Ajouter une série<small>${it.sets} prévue${it.sets > 1 ? 's' : ''} actuellement</small></div></button>
+    ${it.sets > Math.max(1, d) ? `<button class="opt" data-a="wk-remset" data-uid="${uid}">${icon('minus')}<div>Retirer une série</div></button>` : ''}
+    ${!full ? `<button class="opt" data-a="wk-skipex" data-uid="${uid}">${icon('skip')}<div>Passer cet exercice<small>Fatigue, douleur…</small></div></button>` : ''}
+    <button class="opt" data-a="wk-notes">${icon('edit')}<div>Notes de séance</div></button></div>`);
+}
+
 export const actions = {
   'start': el => startWorkout(el.dataset.id),
+  'start-nowarm': el => { closeSheet(); startWorkout(el.dataset.id, { noWarmup: true }); },
+  'ci-form': el => { const w = state.active; w.checkin = { ...(w.checkin || {}), form: +el.dataset.v }; checkinMaybeDone(w); },
+  'ci-mood': el => { const w = state.active; w.checkin = { ...(w.checkin || {}), mood: +el.dataset.v }; checkinMaybeDone(w); },
+  'ci-skip': () => { const w = state.active; w.checkinDone = true; save(); rerender(); },
   'wu-toggle': el => {
     const w = state.active; if (!w) return;
     w.warm = w.warm || { done: [], timer: null };
@@ -323,9 +466,9 @@ export const actions = {
     haptic(10); save(); rerender();
   },
   'wu-timer': el => {
-    const w = state.active; const wu = warmupFor(w.sessionId); const i = +el.dataset.i;
+    const w = state.active; const steps = warmSteps(w); const i = +el.dataset.i;
     unlockAudio();
-    w.warm.timer = { i, endsAt: Date.now() + wu.steps[i].timer * 1000, total: wu.steps[i].timer, alerted: false };
+    w.warm.timer = { i, endsAt: Date.now() + steps[i].timer * 1000, total: steps[i].timer, alerted: false };
     save(); rerender();
   },
   'wu-timer-stop': () => { const w = state.active; w.warm.timer = null; save(); rerender(); },
@@ -345,31 +488,80 @@ export const actions = {
     if (el.dataset.f === 'load') refreshLoadExtras(c.it);
     haptic(8);
   },
-  'wk-pain': el => { draft.pain = !draft.pain; el.classList.toggle('on', draft.pain); el.setAttribute('aria-pressed', draft.pain); if (draft.pain) toast('Douleur notée pour cette série. Elle sera enregistrée à la validation.'); },
+  'wk-feel': el => {
+    readInputs();
+    draft.feel = draft.feel === el.dataset.v ? null : el.dataset.v;
+    $$('.feel .chip').forEach(c => c.classList.toggle('sel', c.dataset.v === draft.feel));
+    haptic(8);
+  },
+  'wk-pain': el => {
+    readInputs();
+    if (draft.pain) { draft.pain = false; el.classList.remove('on'); el.setAttribute('aria-pressed', 'false'); el.lastChild.textContent = 'Douleur'; return; }
+    painPickSheet();
+  },
+  'pp-zone': el => ppSelect(el, 'zone'),
+  'pp-side': el => ppSelect(el, 'side'),
+  'pp-level': el => ppSelect(el, 'level'),
+  'pp-ok': () => {
+    if (!pp.zone) return;
+    draft.pain = { zone: pp.zone, ...(pp.side ? { side: pp.side } : {}), level: pp.level || 2 };
+    closeSheet();
+    const b = $('[data-a="wk-pain"]'); if (b) { b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); b.lastChild.textContent = 'Noté'; }
+    toast(`Douleur notée (${esc(painText(draft.pain))}). Enregistrée à la validation de la série.`);
+  },
   'wk-validate': () => {
     const c = cur(); if (!c) return;
     unlockAudio();
     readInputs();
     const { w, it } = c;
     if (!draft.reps) { toast('Indique le nombre de répétitions effectuées.'); return; }
-    (w.log[it.uid] = w.log[it.uid] || []).push({ load: draft.load || 0, reps: draft.reps, ts: Date.now(), pain: !!draft.pain });
+    (w.log[it.uid] = w.log[it.uid] || []).push({ load: draft.load || 0, reps: draft.reps, ts: Date.now(), pain: draft.pain || false, ...(draft.feel ? { feel: draft.feel } : {}) });
     const pained = draft.pain;
     draft = { key: null };
+    w.pick = null;
     w.focus = it.uid;
     const r = afterSet(w, it.uid);
     w.lastChain = r.chain ? r.next.uid : null;
     w.focus = r.next ? r.next.uid : null;
     if (r.rest > 0) startRest(w, r.rest, r.next); else w.rest = null;
     save();
+    syncRestToSW();
     haptic(30);
     if (r.chain) toast(`${icon('bolt', 's')} Enchaîne : ${esc(w.items.find(i => i.uid === r.next.uid).name)}`);
     rerender();
     if (pained) painSheet(it.uid);
     else if (r.finished) toast('Dernière série validée. Bravo !');
   },
-  'wk-focus': el => { const w = state.active; w.focus = el.dataset.uid; w.stage = 'sets'; draft = { key: null }; save(); rerender(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
-  'rest-add': el => { const w = state.active; if (!w?.rest) return; w.rest.endsAt += (+el.dataset.d) * 1000; w.rest.total = Math.max(5, w.rest.total + (+el.dataset.d)); if (w.rest.endsAt > Date.now()) w.rest.alerted = false; save(); tick(); },
-  'rest-skip': () => { const w = state.active; if (!w) return; w.rest = null; save(); rerender(); },
+  'wk-focus': el => {
+    const w = state.active; const it = w.items.find(i => i.uid === el.dataset.uid);
+    w.focus = el.dataset.uid; w.pick = it && doneCount(w, it.uid) < it.sets ? it.uid : null; w.stage = 'sets'; draft = { key: null };
+    save(); closeSheet(); rerender(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  },
+  'wk-pick': el => { const w = state.active; w.pick = el.dataset.uid; w.focus = el.dataset.uid; draft = { key: null }; save(); rerender(); haptic(8); },
+  'wk-later': el => {
+    const w = state.active;
+    const b = blocks(w.items).find(x => x.items.some(i => i.uid === el.dataset.uid));
+    if (!b) return;
+    const uids = new Set(b.items.map(i => i.uid));
+    w.items = [...w.items.filter(i => !uids.has(i.uid)), ...b.items];
+    if (uids.has(w.focus)) w.focus = null;
+    if (uids.has(w.pick)) w.pick = null;
+    draft = { key: null }; save(); closeSheet(); rerender();
+    toast('Déplacé en fin de séance');
+  },
+  'wk-loadmode': el => loadModeSheet(el.dataset.ex),
+  'wk-setmode': el => { setLoadMode(el.dataset.ex, el.dataset.m); closeSheet(); rerender(); toast(`Charge : ${esc(LOAD_MODES[el.dataset.m].toLowerCase())}`); },
+  'wk-pain-keep': el => { const w = state.active; w.painAck = { ...(w.painAck || {}), [el.dataset.uid]: true }; save(); rerender(); },
+  'wk-stag-ok': el => { const w = state.active; w.stagAck = { ...(w.stagAck || {}), [el.dataset.uid]: true }; save(); rerender(); },
+  'wk-reset10': el => {
+    readInputs();
+    const w = state.active; const it = w.items.find(i => i.uid === el.dataset.uid);
+    draft.load = Math.max(0, roundTo((draft.load || 0) * 0.9, it?.increment || 5));
+    w.stagAck = { ...(w.stagAck || {}), [el.dataset.uid]: true }; save(); rerender();
+    toast('Charge baissée d’environ 10 % : remonte de séance en séance.');
+  },
+  'rest-add': el => { const w = state.active; if (!w?.rest) return; w.rest.endsAt += (+el.dataset.d) * 1000; w.rest.total = Math.max(5, w.rest.total + (+el.dataset.d)); if (w.rest.endsAt > Date.now()) w.rest.alerted = false; save(); syncRestToSW(); tick(); },
+  'rest-skip': () => { const w = state.active; if (!w) return; w.rest = null; save(); syncRestToSW(); rerender(); },
   'rest-min': () => { const w = state.active; w.restMin = true; save(); $('#rest')?.classList.add('min'); },
   'rest-max': () => { const w = state.active; w.restMin = false; save(); $('#rest')?.classList.remove('min'); },
   'wk-swap': el => swapSheet(el.dataset.uid),
@@ -385,7 +577,7 @@ export const actions = {
       if (remaining > 0) {
         const nu = { ...it, uid: `${origUid}~${ex.id}~${Date.now().toString(36)}`, ex: ex.id, name: ex.name, sets: remaining, increment: ex.increment || it.increment, warmup: false };
         w.items.splice(w.items.indexOf(it) + 1, 0, nu);
-        w.focus = nu.uid;
+        w.focus = nu.uid; w.pick = nu.uid;
       }
     } else {
       it.ex = ex.id; it.name = ex.name; it.increment = ex.increment || it.increment;
@@ -394,18 +586,19 @@ export const actions = {
     draft = { key: null }; save(); closeSheet(); rerender();
     toast(`Remplacé par ${esc(ex.name)}${alsoProgram ? ' (aussi dans le programme)' : ' pour cette séance'}`);
   },
-  'wk-more': el => moreSheet(el.dataset.uid),
+  'wk-more': el => exerciseMenu(el.dataset.uid),
   'wk-addset': el => { const it = state.active.items.find(i => i.uid === el.dataset.uid); it.sets++; save(); closeSheet(); rerender(); toast('Série ajoutée'); },
   'wk-remset': el => { const w = state.active; const it = w.items.find(i => i.uid === el.dataset.uid); if (it.sets > Math.max(1, doneCount(w, it.uid))) { it.sets--; save(); } closeSheet(); rerender(); },
-  'wk-skipex': el => { const w = state.active; const it = w.items.find(i => i.uid === el.dataset.uid); it.sets = doneCount(w, it.uid); it.skipped = true; w.focus = null; draft = { key: null }; save(); closeSheet(); rerender(); toast('Exercice passé'); },
+  'wk-skipex': el => { const w = state.active; const it = w.items.find(i => i.uid === el.dataset.uid); it.sets = doneCount(w, it.uid); it.skipped = true; w.focus = null; w.pick = null; draft = { key: null }; save(); closeSheet(); rerender(); toast('Exercice passé'); },
   'wk-lighter': () => { draft.load = Math.max(0, roundTo((draft.load || 0) * 0.9, 2.5)); closeSheet(); const l = $('#in-load'); if (l) l.value = num(draft.load); toast('Charge réduite d’environ 10 %. Arrête si la douleur revient.'); },
   'wk-unpain': el => { const w = state.active; const s = (w.log[el.dataset.uid] || []).slice(-1)[0]; if (s) s.pain = false; save(); closeSheet(); rerender(); },
   'wk-editset': el => editSetSheet(el.dataset.uid, +el.dataset.i),
   'wk-saveset': el => {
     const w = state.active; const s = w.log[el.dataset.uid][+el.dataset.i];
-    const l = parseFloat(String($('#es-load').value).replace(',', '.')), r = parseInt($('#es-reps').value, 10);
+    const l = parseFloat(String($('#es-load')?.value ?? s.load).replace(',', '.')), r = parseInt($('#es-reps').value, 10);
     if (!isNaN(l)) s.load = Math.max(0, l); if (!isNaN(r)) s.reps = Math.max(0, r);
-    s.pain = $('#es-pain').checked; save(); closeSheet(); rerender();
+    const p = $('#es-pain').checked; s.pain = p ? (s.pain || true) : false;
+    save(); closeSheet(); rerender();
   },
   'wk-delset': el => { const w = state.active; w.log[el.dataset.uid].splice(+el.dataset.i, 1); draft = { key: null }; save(); closeSheet(); rerender(); },
   'wk-menu': () => sheet(`<h3>Séance en cours</h3><div class="opt-list">
@@ -419,7 +612,7 @@ export const actions = {
     closeSheet();
     const ok = await confirmSheet('Abandonner la séance ?', 'Les séries notées dans cette séance seront supprimées.', 'Abandonner', true);
     if (!ok) return;
-    state.active = null; save(); keepAwake(false); go('#/');
+    state.active = null; save(); syncRestToSW(); keepAwake(false); go('#/');
   },
   'wk-finish': () => finishSheet(),
   'wk-save': () => {
@@ -427,14 +620,22 @@ export const actions = {
     const notes = $('#fin-notes') ? $('#fin-notes').value : w.notes;
     const sum = summarize(w, state.history);
     const end = Date.now();
-    const rec = { id: w.id, sessionId: w.sessionId, sessionName: w.sessionName, start: w.startedAt, end, duration: Math.round((end - w.startedAt) / 1000), week: w.week, phase: w.phaseName, notes, ...sum };
+    const checkin = w.checkin && (w.checkin.form || w.checkin.mood) ? w.checkin : null;
+    const rec = { id: w.id, sessionId: w.sessionId, sessionName: w.sessionName, start: w.startedAt, end, duration: Math.round((end - w.startedAt) / 1000), week: w.week, phase: w.phaseName, notes, ...(checkin ? { checkin } : {}), ...sum };
     state.history.push(rec);
     state.active = null;
-    save(); closeSheet(); keepAwake(false);
+    save(); syncRestToSW(); closeSheet(); keepAwake(false);
     toast('Séance enregistrée');
     go('#/history/' + rec.id);
+    autoBackup(`Séance ${rec.sessionName} du ${new Date(rec.start).toLocaleDateString('fr-FR')}`)
+      .then(ok => { if (ok === true) toast('Séance enregistrée · sauvegardée sur GitHub'); else if (ok === false) toast('Sauvegarde GitHub impossible : nouvel essai au prochain lancement.'); });
   }
 };
+
+function checkinMaybeDone(w) {
+  if (w.checkin.form && w.checkin.mood) { w.checkinDone = true; toast(`Noté : forme ${w.checkin.form}/10 ${MOODS[w.checkin.mood]}`); }
+  save(); rerender(); haptic(8);
+}
 
 export const changes = {
   'wk-input': el => {
@@ -446,23 +647,23 @@ export const changes = {
 
 function painSheet(uid) {
   const w = state.active; const it = w.items.find(i => i.uid === uid);
-  const ex = getEx(it.ex);
   const remaining = it.sets - doneCount(w, uid);
+  const none = loadMode(getEx(it.ex)) === 'none';
   sheet(`<h3>${icon('alert', 's')} Douleur signalée</h3>
     <p class="muted small">Une douleur n’est pas un signal à ignorer : inutile de forcer. Choisis comment continuer.</p>
     <div class="opt-list">
       ${remaining > 0 ? `<button class="opt" data-a="wk-skipex" data-uid="${uid}">${icon('skip')}<div>Arrêter cet exercice<small>Passer à l’exercice suivant (${remaining} série${remaining > 1 ? 's' : ''} ignorée${remaining > 1 ? 's' : ''}).</small></div></button>` : ''}
       <button class="opt" data-a="wk-swap" data-uid="${uid}">${icon('swap')}<div>Remplacer par une alternative<small>Même groupe musculaire, à tester avec prudence.</small></div></button>
-      ${remaining > 0 ? `<button class="opt" data-a="wk-lighter">${icon('minus')}<div>Continuer plus léger<small>−10 % sur la série suivante, uniquement si la douleur a disparu.</small></div></button>` : ''}
+      ${remaining > 0 && !none ? `<button class="opt" data-a="wk-lighter">${icon('minus')}<div>Continuer plus léger<small>−10 % sur la série suivante, uniquement si la douleur a disparu.</small></div></button>` : ''}
       <button class="opt" data-a="wk-unpain" data-uid="${uid}">${icon('x')}<div>Erreur, pas de douleur<small>Retire le signalement.</small></div></button>
     </div>
-    <p class="tiny muted mt">Si une douleur revient régulièrement, parles-en à un professionnel de santé (médecin, kiné).</p>`);
+    <p class="tiny muted mt">Si une douleur revient régulièrement, parles-en à un professionnel de santé (médecin, kiné). Résumé à lui montrer : Suivi → Douleurs.</p>`);
 }
 
 function swapSheet(uid) {
   const w = state.active; const it = w.items.find(i => i.uid === uid); const ex = getEx(it.ex);
   const alts = (ex.alts || []).map(getEx);
-  const same = allExercises().filter(e => e.group === ex.group && e.id !== ex.id && !alts.some(a => a.id === e.id));
+  const same = allExercises().filter(e => e.group === ex.group && e.id !== ex.id && !alts.some(a => a.id === e.id) && !!e.home === !!ex.home);
   const opt = e => `<button class="opt" data-a="wk-swap-pick" data-uid="${uid}" data-ex="${esc(e.id)}">${icon('swap')}<div>${esc(e.name)}<small>${esc(e.equipment || '')}</small></div></button>`;
   sheet(`<h3>Remplacer « ${esc(ex.name)} »</h3>
     <label class="switch"><span class="small">Modifier aussi le programme</span><input type="checkbox" id="swap-prog"></label>
@@ -470,21 +671,13 @@ function swapSheet(uid) {
     ${same.length ? `<div class="section-title">Même groupe (${esc(ex.group)})</div><div class="opt-list">${same.map(opt).join('')}</div>` : ''}`);
 }
 
-function moreSheet(uid) {
-  const w = state.active; const it = w.items.find(i => i.uid === uid);
-  sheet(`<h3>${esc(it.name)}</h3><div class="opt-list">
-    <button class="opt" data-a="wk-addset" data-uid="${uid}">${icon('plus')}<div>Ajouter une série<small>${it.sets} prévue${it.sets > 1 ? 's' : ''} actuellement</small></div></button>
-    ${it.sets > Math.max(1, doneCount(w, uid)) ? `<button class="opt" data-a="wk-remset" data-uid="${uid}">${icon('minus')}<div>Retirer une série</div></button>` : ''}
-    <button class="opt" data-a="wk-skipex" data-uid="${uid}">${icon('skip')}<div>Passer cet exercice<small>Machine occupée, fatigue, douleur…</small></div></button>
-    <button class="opt" data-a="wk-notes">${icon('edit')}<div>Notes de séance</div></button></div>`);
-}
-
 function editSetSheet(uid, i) {
   const s = state.active.log[uid][i];
+  const none = loadMode(getEx(state.active.items.find(x => x.uid === uid)?.ex || '')) === 'none';
   sheet(`<h3>Modifier la série ${i + 1}</h3>
-    <div class="ed-grid"><label>Charge (lb)<input id="es-load" type="text" inputmode="decimal" value="${num(s.load || 0)}"></label>
+    <div class="ed-grid">${none ? '' : `<label>Charge (lb)<input id="es-load" type="text" inputmode="decimal" value="${num(s.load || 0)}"></label>`}
     <label>Répétitions<input id="es-reps" type="number" inputmode="numeric" value="${s.reps}"></label></div>
-    <label class="switch mt"><span>Douleur sur cette série</span><input type="checkbox" id="es-pain" ${s.pain ? 'checked' : ''}></label>
+    <label class="switch mt"><span>Douleur sur cette série${s.pain && s.pain !== true ? `<br><span class="small muted">${esc(painText(s.pain))}</span>` : ''}</span><input type="checkbox" id="es-pain" ${s.pain ? 'checked' : ''}></label>
     <div class="row gap mt"><button class="btn danger" data-a="wk-delset" data-uid="${uid}" data-i="${i}">${icon('trash', 's')} Supprimer</button>
     <button class="btn primary grow" data-a="wk-saveset" data-uid="${uid}" data-i="${i}">Enregistrer</button></div>`);
 }

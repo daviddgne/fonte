@@ -1,5 +1,5 @@
 // Stockage local (localStorage) + sauvegarde / restauration.
-import { defaultProgram, phaseForWeek, PROGRAM_VERSION } from './data/program.js';
+import { defaultProgram, upgradeProgramV3, phaseForWeek, PROGRAM_VERSION } from './data/program.js';
 import { EX } from './data/exercises.js';
 
 const KEY = 'fonte.v1';
@@ -21,7 +21,8 @@ export function defaultSettings() {
     sound: true,
     vibrate: true,
     keepAwake: true,
-    notify: false,
+    notify: true,
+    vacation: null,
     defaultIncrement: 5,
     barWeight: 45,
     plates: [45, 35, 25, 10, 5, 2.5],
@@ -57,9 +58,12 @@ function migrate(s) {
     prefs: s.prefs || {},
     version: VERSION
   };
-  // Nouveau programme par défaut : remplace l'ancien une seule fois (l'historique est conservé).
-  if ((s.programVersion || 1) < PROGRAM_VERSION) {
-    out.program = defaultProgram();
+  // Mise à jour du programme, une seule fois (l'historique est conservé) :
+  // v1 → programme par défaut ; v2 → v3 en place (les modifications de l'éditeur sont gardées).
+  const pv = s.programVersion || 1;
+  if (pv < PROGRAM_VERSION) {
+    if (pv < 2) out.program = defaultProgram(); else upgradeProgramV3(out.program);
+    if (pv < 3) out.settings.notify = true; // notification de fin de repos activée par défaut (v1.3)
     out.programVersion = PROGRAM_VERSION;
     out.prefs = { ...out.prefs, programNotice: PROGRAM_VERSION };
   }
@@ -116,16 +120,37 @@ export function addCustomExercise(data) {
 }
 
 // ───── Cycle ─────
+// Mode vacances : le cycle est figé à la date de début des vacances.
+function cycleDate(date) {
+  const v = state.settings.vacation;
+  if (v && v.since) { const s = new Date(v.since + 'T00:00:00'); if (date > s) return s; }
+  return date;
+}
+const weeksBetween = (a, b) => Math.round((mondayOf(b) - mondayOf(a)) / 86400000 / 7);
 export function cycleWeek(date = new Date()) {
   const start = new Date(state.settings.cycleStart + 'T00:00:00');
-  const days = Math.floor((mondayOf(date) - mondayOf(start)) / 86400000);
-  const w = Math.floor(days / 7) + 1;
+  const w = weeksBetween(start, cycleDate(date)) + 1;
   return Math.min(8, Math.max(1, w));
 }
-export const cycleOver = (date = new Date()) => {
-  const start = new Date(state.settings.cycleStart + 'T00:00:00');
-  return (mondayOf(date) - mondayOf(start)) / 86400000 / 7 >= 8;
-};
+export const cycleOver = (date = new Date()) => weeksBetween(new Date(state.settings.cycleStart + 'T00:00:00'), cycleDate(date)) >= 8;
+
+// Active / termine le mode vacances. À la fin, le cycle reprend à la semaine où il s'était arrêté.
+export function setVacation(on) {
+  const s = state.settings;
+  if (on && !s.vacation) s.vacation = { since: isoDate(new Date()) };
+  else if (!on && s.vacation) {
+    const weeks = weeksBetween(new Date(s.vacation.since + 'T00:00:00'), new Date());
+    if (weeks > 0) { const c = new Date(s.cycleStart + 'T00:00:00'); c.setDate(c.getDate() + weeks * 7); s.cycleStart = isoDate(c); }
+    s.vacation = null;
+  }
+  save();
+}
+
+// Type de charge choisi pour un exercice (réglable en appui long).
+export function setLoadMode(exId, mode) {
+  state.prefs.loadMode = { ...(state.prefs.loadMode || {}), [exId]: mode };
+  save();
+}
 export function setCycleWeek(week) {
   const m = mondayOf();
   m.setDate(m.getDate() - (week - 1) * 7);

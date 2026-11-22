@@ -32,8 +32,55 @@ export function lastDone(sessionId) {
   return null;
 }
 
+// ───── Type de charge (item 8) ─────
+export const LOAD_MODES = {
+  bar: 'Total, barre incluse',
+  perDb: 'Par haltère',
+  stack: 'Chiffre de la pile (machine ou poulie)',
+  plates: 'Tous les disques des 2 côtés, sans le chariot',
+  perSide: 'Par côté',
+  body: 'Lest ajouté (0 si aucun)',
+  none: 'Poids du corps, rien à noter'
+};
+const PLATE_LOADED = new Set(['legpress', 'hacksquat', 'tbarrow', 'seatedcalf']);
+export function loadMode(ex) {
+  const m = state.prefs.loadMode?.[ex.id];
+  if (m && LOAD_MODES[m]) return m;
+  if (ex.load === 'perDb') return 'perDb';
+  if (ex.load === 'body') return 'body';
+  if (ex.load === 'none') return 'none';
+  if (ex.kind === 'barbell') return 'bar';
+  return PLATE_LOADED.has(ex.id) ? 'plates' : 'stack';
+}
+
+// ───── Vidéos courtes (YouTube Shorts) ─────
+export const shortsQuery = ex => `${ex.name} ${ex.home ? 'exercice' : 'technique'}`;
+export const shortsUrl = q => `https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' #shorts')}`;
+
+// ───── Douleurs ─────
+export const PAIN_ZONES = { epaule: 'Épaule', omoplate: 'Omoplate', coude: 'Coude / triceps', genou: 'Genou', dos: 'Bas du dos', poignet: 'Poignet', autre: 'Autre' };
+export const PAIN_LEVELS = { 1: 'légère', 2: 'gênante', 3: 'forte' };
+export const SIDES = { G: 'gauche', D: 'droit', GD: 'des deux côtés' };
+export function painText(p) {
+  if (!p) return '';
+  if (p === true) return 'douleur';
+  const z = PAIN_ZONES[p.zone] || 'douleur';
+  return `${z}${p.side ? ' ' + (SIDES[p.side] || '') : ''}${p.level ? ' (' + PAIN_LEVELS[p.level] + ')' : ''}`.trim();
+}
+export const MOODS = { 1: '😞', 2: '😐', 3: '😄' };
+
 export function suggestedNext() {
-  const main = state.program.sessions.filter(s => !s.optional);
+  if (state.settings.vacation) {
+    const home = state.program.sessions.filter(s => s.home);
+    if (home.length) {
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const idx = home.findIndex(s => s.id === state.history[i].sessionId);
+        if (idx >= 0) return home[(idx + 1) % home.length].id;
+      }
+      return home[0].id;
+    }
+  }
+  const main = state.program.sessions.filter(s => !s.optional && !s.home);
   if (!main.length) return state.program.sessions[0]?.id;
   for (let i = state.history.length - 1; i >= 0; i--) {
     const idx = main.findIndex(s => s.id === state.history[i].sessionId);

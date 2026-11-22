@@ -12,7 +12,7 @@ function list() {
   if (!items.length) return '<p class="muted small">Aucun exercice.</p>';
   return items.map(e => {
     const img = exImages(e)[1];
-    return `<a class="card tap row gap" href="#/ex/${encodeURIComponent(e.id)}" style="color:inherit">
+    return `<a class="card tap row gap" href="#/ex/${encodeURIComponent(e.id)}" data-lp="lp-ex" data-ex="${esc(e.id)}" style="color:inherit">
       <div class="thumb">${img ? `<img src="${img.src}" alt="" loading="lazy">` : icon('dumbbell')}</div>
       <div class="grow"><b>${esc(e.name)}</b><div class="small muted">${esc((e.muscles?.primary || []).map(muscleLabel).join(', ') || e.group)}</div>
       <div class="tiny faint">${esc(e.equipment || '')}${e.videos?.length ? ` · ${icon('video', 's')} ${e.videos.length}` : ''}${e.custom ? ' · personnalisé' : ''}</div></div>${icon('chevron')}</a>`;

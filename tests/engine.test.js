@@ -1,6 +1,6 @@
 // Tests du moteur de séance. Ouvrir tests/index.html (via un serveur local ou GitHub Pages).
-import { blocks, effectiveSets, nextStep, afterSet, progress, doneSets, totalSets, suggestion, prefill, warmupSets, platesPerSide, estimateSeconds, summarize, e1rm } from '../js/engine.js';
-import { CYCLE, phaseForWeek, defaultProgram, warmupFor } from '../js/data/program.js';
+import { blocks, effectiveSets, nextStep, afterSet, progress, doneSets, totalSets, suggestion, prefill, warmupSets, platesPerSide, estimateSeconds, summarize, e1rm, painStreak, stagnation } from '../js/engine.js';
+import { CYCLE, phaseForWeek, defaultProgram, warmupFor, upgradeProgramV3 } from '../js/data/program.js';
 import { EX, EXERCISES } from '../js/data/exercises.js';
 import { MUSCLES } from '../js/muscles.js';
 import { SHAPES } from '../js/data/muscle-shapes.js';
@@ -25,15 +25,75 @@ test('Cycle : aucune série retirée, quelle que soit la semaine (3 minimum)', (
   ok(!phaseForWeek(1).loadFactor, 'adaptation : pas de réduction automatique de charge');
 });
 
-test('Programme = fichier Séances du 14/11, 3 séries minimum', () => {
+test('Programme v3 : séances du 14/11, repos 1 min 30 partout, abduction à la place du hip thrust', () => {
   const p = defaultProgram();
-  const sig = s => s.items.map(i => `${i.ex}:${i.sets}x${i.reps.join('-')}/${i.rest}${i.ss ? '*' : ''}`).join(' ');
-  eq(sig(p.sessions[0]), 'squat:3x6-10/180 bench:3x6-10/180 latpulldown:3x8-12/120 rdl:3x8-12/120 legext:3x10-15/90 latraise:4x12-20/90* cablecrunch:3x10-15/90*');
-  eq(sig(p.sessions[1]), 'deadlift:3x4-6/180 inclinedb:3x8-12/120 seatedrow:3x8-12/120 bulgarian:3x8-12/120 legcurl:3x10-15/90 reardelt:3x12-20/90* dbcurl:3x10-15/90* standcalf:3x12-20/75');
-  eq(sig(p.sessions[2]), 'legpress:3x10-15/120 machinepress:3x8-12/120 seatedrow:3x8-12/120 hipthrust:3x8-12/120 seatedlegcurl:3x10-15/90 dbshoulderpress:3x8-12/120 hammercurl:3x10-15/90* seatedcalf:3x12-20/90*');
-  eq(sig(p.sessions[3]), 'latraise:4x12-20/75* cablecrunch:3x10-15/75* reardelt:3x12-20/75* preacher:4x10-15/75* standcalf:3x12-20/75');
+  const sig = s => s.items.map(i => `${i.ex}:${i.sets}x${i.reps.join('-')}${i.ss ? '*' : ''}`).join(' ');
+  eq(sig(p.sessions[0]), 'squat:3x6-10 bench:3x6-10 latpulldown:3x8-12 rdl:3x8-12 legext:3x10-15 latraise:4x12-20* cablecrunch:3x10-15*');
+  eq(sig(p.sessions[1]), 'deadlift:3x4-6 inclinedb:3x8-12 seatedrow:3x8-12 bulgarian:3x8-12 legcurl:3x10-15 reardelt:3x12-20* dbcurl:3x10-15* standcalf:3x12-20');
+  eq(sig(p.sessions[2]), 'legpress:3x10-15 machinepress:3x8-12 seatedrow:3x8-12 abduction:3x12-20 seatedlegcurl:3x10-15 dbshoulderpress:3x8-12 hammercurl:3x10-15* seatedcalf:3x12-20*');
+  eq(sig(p.sessions[3]), 'latraise:4x12-20* cablecrunch:3x10-15* reardelt:3x12-20* preacher:4x10-15* standcalf:3x12-20');
+  ok(p.sessions.every(s => s.items.every(i => i.rest === 90)), 'repos 1 min 30 partout');
+  ok(!p.sessions.some(s => s.items.some(i => i.ex === 'hipthrust')), 'aucun hip thrust');
   ok(p.sessions.every(s => s.items.every(i => i.sets >= 3)), '3 séries minimum');
   eq(blocks(p.sessions[3].items).map(b => b.items.length), [2, 2, 1], 'séance D : deux supersets distincts');
+});
+
+test('Séances maison M1/M2 : aucun matériel, aucune charge à noter, échauffement sans machine ni élastique', () => {
+  const p = defaultProgram();
+  const home = p.sessions.filter(s => s.home);
+  eq(home.map(s => s.id), ['M1', 'M2']);
+  for (const s of home) {
+    ok(s.items.every(i => EX[i.ex] && (EX[i.ex].load === 'none' || EX[i.ex].load === 'body')), `${s.id} : poids du corps uniquement`);
+    const w = warmupFor(s.id);
+    ok(w.steps.every(x => !x.band) && !w.steps.some(x => /lliptique/.test(x.name)), `${s.id} : échauffement sans matériel`);
+  }
+});
+
+test('Mise à jour v2 → v3 : garde les modifications, remplace le hip thrust, repos 1 min 30, ajoute M1/M2', () => {
+  const old = { sessions: [{ id: 'C', name: 'Ma séance C', items: [{ uid: 'u1', ex: 'legpress', sets: 4, reps: [10, 15], rest: 120 }, { uid: 'u2', ex: 'hipthrust', sets: 3, reps: [8, 12], rest: 120, load: 135 }] }] };
+  const p = upgradeProgramV3(old);
+  eq(p.sessions[0].name, 'Ma séance C', 'nom conservé');
+  eq(p.sessions[0].items.map(i => `${i.ex}:${i.sets}/${i.rest}`), ['legpress:4/90', 'abduction:3/90']);
+  ok(p.sessions[0].items[1].load === undefined, 'charge du hip thrust non reprise');
+  eq(p.sessions.filter(s => s.home).length, 2);
+  eq(upgradeProgramV3(p).sessions.length, 3, 'pas de doublon si relancé');
+});
+
+test('Superset : commencer par le 2e exercice enchaîne aussi sans repos', () => {
+  const w = mk([{ uid: 'x', sets: 2, reps: [12, 20], rest: 90, ss: 's' }, { uid: 'y', sets: 2, reps: [10, 15], rest: 90, ss: 's' }]);
+  log(w, 'y'); w.focus = 'y';
+  let r = afterSet(w, 'y'); eq([r.chain, r.next], [true, { uid: 'x', set: 1 }]);
+  log(w, 'x'); w.focus = 'x';
+  r = afterSet(w, 'x'); eq([r.chain, r.rest], [false, 90], 'tour terminé : repos');
+});
+
+test('Douleurs : série de séances consécutives avec douleur sur un exercice', () => {
+  const H = [
+    { start: 1, entries: [{ ex: 'bench', sets: [{ load: 135, reps: 8, pain: { zone: 'epaule', level: 2 } }] }] },
+    { start: 2, entries: [{ ex: 'squat', sets: [{ load: 135, reps: 8 }] }] },
+    { start: 3, entries: [{ ex: 'bench', sets: [{ load: 135, reps: 8 }, { load: 135, reps: 6, pain: true }] }] }
+  ];
+  eq(painStreak(H, 'bench'), 2);
+  eq(painStreak([...H, { start: 4, entries: [{ ex: 'bench', sets: [{ load: 135, reps: 8 }] }] }], 'bench'), 0, 'remis à zéro sans douleur');
+});
+
+test('Stagnation : 3 séances sans progrès du 1RM estimé (décharge ignorée)', () => {
+  const s = (load, reps, phase = 'Progression') => ({ start: 0, phase, entries: [{ ex: 'bench', sets: [{ load, reps }] }] });
+  ok(stagnation([s(135, 10), s(135, 9), s(135, 10), s(130, 10)], 'bench'), 'stagne');
+  ok(!stagnation([s(135, 10), s(135, 9), s(135, 11), s(130, 10)], 'bench'), 'progrès sur la 3e');
+  ok(!stagnation([s(135, 10), s(135, 9), s(120, 10, 'Décharge & bilan'), s(130, 10)], 'bench'), 'semaine de décharge exclue');
+});
+
+test('Poids du corps au haut de la fourchette → variante plus difficile ; séries « faciles » → +5 lb', () => {
+  const bw = { uid: 'p', ex: 'pushup', sets: 3, reps: [8, 20] };
+  const h = sets => [{ start: 1, entries: [{ ex: bw.ex, sets, planned: { sets: 3, reps: [8, 20] } }] }];
+  eq(suggestion(h([{ load: 0, reps: 20 }, { load: 0, reps: 20 }, { load: 0, reps: 21 }]), bw).reason, 'harder');
+  const sq = { uid: 'q', ex: 'squat', sets: 3, reps: [6, 10] };
+  const hs = sets => [{ start: 1, entries: [{ ex: 'squat', sets, planned: { sets: 3, reps: [6, 10] } }] }];
+  const easy = [{ load: 135, reps: 9, feel: 'easy' }, { load: 135, reps: 8, feel: 'easy' }, { load: 135, reps: 8, feel: 'easy' }];
+  const s = suggestion(hs(easy), sq, 5);
+  eq([s.reason, s.load], ['easy', 140]);
+  eq(suggestion(hs(easy.map((x, i) => i ? x : { ...x, feel: 'ok' })), sq, 5).reason, 'reps', 'une seule série non facile : pas d’augmentation');
 });
 
 test('Échauffement guidé : une routine par séance, elliptique 5 min, exercices à l’élastique', () => {

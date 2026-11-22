@@ -4,6 +4,7 @@ import { muscleMap, muscleLabel } from '../muscles.js';
 import { e1rm } from '../engine.js';
 import { lineChart } from '../chart.js';
 import { icon, esc, fmtDateShort, num, $ } from '../ui.js';
+import { shortsUrl, shortsQuery } from './common.js';
 
 export function exerciseHistory(exId) {
   const out = [];
@@ -18,19 +19,15 @@ export function exerciseHistory(exId) {
   return out;
 }
 
-// Lien vers la vidéo de Nassim Sahili (ouvre l'app YouTube) ou, à défaut, une recherche YouTube.
+// Vidéo courte (YouTube Shorts) en premier — pratique pendant la séance — puis la vidéo complète de Nassim Sahili si elle existe.
 function nassimBlock(ex) {
-  const query = ex.nassimQuery || `Nassim Sahili ${ex.name}`;
-  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+  let html = `<a class="nassim" href="${shortsUrl(shortsQuery(ex))}" target="_blank" rel="noopener">
+      <span class="nassim-ic">${icon('video')}</span>
+      <span class="grow"><b>Vidéo courte (Shorts)</b><small>Moins d’une minute, idéale pendant la séance.</small></span>${icon('chevron')}</a>`;
   if (ex.nassim) {
-    return `<a class="nassim" href="https://www.youtube.com/watch?v=${encodeURIComponent(ex.nassim.id)}" target="_blank" rel="noopener">
-        <span class="nassim-ic">${icon('play')}</span>
-        <span class="grow"><b>Vidéo de Nassim Sahili</b><small>${esc(ex.nassim.title)}</small>${ex.nassim.note ? `<small class="amber">${esc(ex.nassim.note)}</small>` : ''}</span>${icon('chevron')}</a>
-      <a class="nassim-search" href="${searchUrl}" target="_blank" rel="noopener">${icon('search', 's')} Autres vidéos de Nassim sur cet exercice</a>`;
+    html += `<a class="nassim-search" href="https://www.youtube.com/watch?v=${encodeURIComponent(ex.nassim.id)}" target="_blank" rel="noopener">${icon('play', 's')} Vidéo complète de Nassim Sahili : ${esc(ex.nassim.title)}</a>`;
   }
-  return `<a class="nassim" href="${searchUrl}" target="_blank" rel="noopener">
-      <span class="nassim-ic">${icon('search')}</span>
-      <span class="grow"><b>Chercher une vidéo de Nassim Sahili</b><small>Aucune vidéo dédiée trouvée : recherche « ${esc(query)} » sur YouTube.</small></span>${icon('chevron')}</a>`;
+  return html;
 }
 
 export function render({ id }, query) {
@@ -87,9 +84,8 @@ export function render({ id }, query) {
       ${v.note ? `<div class="small amber">${esc(v.note)}</div>` : ''}
       <a class="small" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">Ouvrir dans YouTube</a></div>`;
   }
-  const q = encodeURIComponent(ex.search || ex.name + ' technique');
-  html += `<a class="btn ghost block" href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">${icon('search', 's')} ${ex.videos?.length ? 'Autres démonstrations sur YouTube' : 'Rechercher une démonstration sur YouTube'}</a>`;
-  if (!ex.videos?.length && !ex.custom) html += `<p class="tiny muted mt-s">Aucune vidéo de Nassim Sahili ou Tibo InShape spécifique à cet exercice n’a été trouvée : recherche ouverte plutôt qu’un lien approximatif.</p>`;
+  html += `<a class="btn ghost block" href="${shortsUrl(shortsQuery(ex))}" target="_blank" rel="noopener">${icon('video', 's')} Vidéos courtes (Shorts) sur YouTube</a>`;
+  if (ex.harder) html += `<p class="small mt-s"><b>Pour progresser :</b> <span class="muted">${esc(ex.harder)}</span></p>`;
 
   if (ex.alts?.length) {
     html += `<div class="section-title">Alternatives</div><div class="chips">${ex.alts.map(a => `<a class="chip accent" href="#/ex/${encodeURIComponent(a)}${query.get('from') ? '?from=' + query.get('from') : ''}">${esc(getEx(a).name)}</a>`).join('')}</div>`;

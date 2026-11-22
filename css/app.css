@@ -29,7 +29,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 16px; line-height: 1.45; }
 /* Défilement : le document (viewport) défile seul ; aucun overflow sur html/body.
    (overflow-x: hidden sur html + body, combiné à overscroll-behavior, bloquait la molette et le doigt.) */
-html { overscroll-behavior-y: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { min-height: 100vh; }
 button, input, select, textarea { font: inherit; color: inherit; }
 /* Tactile : pas de zoom au double appui, pas de sélection de texte au maintien sur les boutons */
@@ -169,9 +169,9 @@ body.in-workout #app { padding-bottom: 40px; }
 .plates { font-size: .8rem; color: var(--muted); text-align: center; margin-top: 6px; }
 /* Bouton Valider toujours à portée du pouce : il reste collé en bas de l'écran tant que la carte est visible */
 .validate { margin-top: 14px; position: sticky; bottom: calc(12px + var(--safe-b)); z-index: 6; box-shadow: 0 10px 30px rgba(0, 0, 0, .55), 0 0 0 6px var(--surface); }
-.cur-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
-.cur-actions button { min-height: 56px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: .72rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; padding: 4px; }
-.cur-actions button .ic { color: var(--text); }
+.cur-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+.cur-actions button, .cur-actions a { min-height: 56px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: .72rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; padding: 4px; }
+.cur-actions button .ic, .cur-actions a .ic { color: var(--text); }
 .cur-actions button.on { color: var(--amber); border-color: rgba(245, 177, 76, .5); background: var(--amber-soft); }
 .cur-actions button.on .ic { color: var(--amber); }
 .done-sets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -355,3 +355,37 @@ details.acc > div { padding-bottom: 14px; color: var(--muted); font-size: .92rem
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ───── v1.3 ───── */
+[data-lp] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.session-letter.is-home { background: var(--amber-soft); color: var(--amber); border-color: rgba(245, 177, 76, .4); }
+.ss-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.ss-tab { text-align: left; padding: 8px 10px; min-height: 52px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); cursor: pointer; min-width: 0; }
+.ss-tab b { display: block; color: var(--text); font-size: .82rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-tab small { font-size: .72rem; }
+.ss-tab.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.ss-tab.on b { color: var(--accent); }
+.ss-tab:disabled { opacity: .5; }
+.steppers.one { grid-template-columns: 1fr; }
+.stepper .mode-btn { width: auto; height: auto; min-height: 30px; background: none; border: 0; color: var(--accent); font-size: .72rem; padding: 2px 6px; text-align: center; line-height: 1.25; }
+.feel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 2px; }
+.feel .chip { cursor: pointer; font-size: .84rem; padding: 7px 12px; }
+.chips.pp .chip { cursor: pointer; font-size: .9rem; padding: 9px 13px; }
+.checkin { margin-bottom: 12px; }
+.ci-scale { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-top: 6px; }
+.ci-scale button, .ci-moods button { min-height: 42px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-weight: 650; cursor: pointer; padding: 0; }
+.ci-moods { display: flex; gap: 8px; margin-top: 6px; }
+.ci-moods button { flex: 1; font-size: 1.6rem; min-height: 50px; }
+.ci-scale button.on, .ci-moods button.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+.vbar { display: grid; grid-template-columns: 96px 1fr 28px; align-items: center; gap: 8px; margin: 7px 0; font-size: .82rem; }
+.vbar b { text-align: right; }
+.vtrack { position: relative; height: 10px; background: var(--surface-3); border-radius: 6px; overflow: hidden; }
+.vtrack .band { position: absolute; top: 0; bottom: 0; background: var(--accent-soft); }
+.vtrack .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--amber); border-radius: 6px; }
+.vtrack .fill.ok { background: var(--accent); }
+.wk-bars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; height: 120px; }
+.wk-bars > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.wk-bars i { width: 70%; min-height: 3px; background: var(--surface-3); border-radius: 6px 6px 0 0; }
+.wk-bars i.ok { background: var(--accent); }
+.wk-bars b { font-size: .75rem; }
+.wk-bars small { font-size: .6rem; color: var(--muted); white-space: nowrap; }

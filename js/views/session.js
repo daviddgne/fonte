@@ -30,7 +30,7 @@ export function render({ id }) {
     for (const it of b.items) {
       const ex = getEx(it.ex);
       const img = exImages(ex)[1];
-      html += `<a class="card tap row gap" href="#/ex/${encodeURIComponent(it.ex)}" style="color:inherit;margin-top:8px">
+      html += `<a class="card tap row gap" href="#/ex/${encodeURIComponent(it.ex)}" data-lp="lp-ex" data-ex="${esc(it.ex)}" style="color:inherit;margin-top:8px">
         <div class="thumb">${img ? `<img src="${img.src}" alt="" loading="lazy">` : icon('dumbbell')}</div>
         <div class="grow"><div style="font-weight:650">${esc(ex.name)}</div>
         <div class="small muted num">${effectiveSets(it.sets, phase, auto)} × ${repsLabel(it)} · repos ${fmtRest(it.rest)}${it.load ? ' · ' + fmtLb(it.load) : ''}${it.note ? ' · <span class="accent">' + esc(it.note) + '</span>' : ''}</div>

@@ -3,9 +3,35 @@ import { defaultProgram } from '../data/program.js';
 import { icon, esc, toast, confirmSheet, rerender, go, relDay, $ } from '../ui.js';
 import { tabbar } from './common.js';
 import { keepAwake } from './workout.js';
+import { ghConfig, setGhConfig, pushBackup, pullBackup } from '../sync.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.3';
 let persisted = null;
+
+function githubCard() {
+  const c = ghConfig();
+  const ready = !!(c.repo && c.token);
+  const status = !ready ? '<span class="amber">non configurée</span>'
+    : c.lastError ? `<span class="amber">erreur : ${esc(c.lastError)}</span>`
+    : c.lastSync ? `<span class="accent">dernière : ${esc(relDay(c.lastSync))} à ${new Date(c.lastSync).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>` : 'jamais envoyée';
+  return `<section class="card mt">
+    <div class="row between"><b>Sauvegarde automatique GitHub</b>${ready ? `<span class="chip ${c.lastError ? 'amber' : 'accent'}">${c.auto === false ? 'en pause' : 'active'}</span>` : ''}</div>
+    <p class="small muted">Après chaque séance, toutes tes données sont envoyées dans ton dépôt GitHub <b>privé</b> (une version par séance). Rien n’est publié.</p>
+    <p class="small">État : ${status}</p>
+    <label class="field"><span>Dépôt privé (compte/nom)</span><input type="text" id="gh-repo" value="${esc(c.repo || '')}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>Clé d’accès GitHub${ready ? ' (enregistrée : laisse vide pour la garder)' : ''}</span><input type="password" id="gh-token" placeholder="${ready ? '••••••••' : 'github_pat_…'}" autocomplete="off"></label>
+    <div class="row gap mt"><button class="btn primary grow" data-a="gh-save">${icon('check', 's')} ${ready ? 'Enregistrer et envoyer' : 'Connecter et envoyer'}</button></div>
+    ${ready ? `<div class="row gap mt-s"><button class="btn grow" data-a="gh-push">${icon('upload', 's')} Sauvegarder maintenant</button><button class="btn grow" data-a="gh-pull">${icon('download', 's')} Restaurer</button></div>
+    <label class="switch mt-s"><span class="small">Envoi automatique après chaque séance</span><input type="checkbox" data-c="gh-auto" ${c.auto === false ? '' : 'checked'}></label>
+    <button class="link-btn" data-a="gh-forget">${icon('x', 's')} Oublier la clé sur ce téléphone</button>` : `<details class="mt-s"><summary class="link-btn">Comment obtenir la clé (2 min) ?</summary><ol class="small muted steps">
+      <li>Ouvre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → Fine-grained token</a> (connecté à ton compte).</li>
+      <li>Nom : « Fonte » · Expiration : 1 an (ou plus).</li>
+      <li>Repository access : <b>Only select repositories</b> → ton dépôt de données.</li>
+      <li>Permissions → Repository → <b>Contents : Read and write</b>. Rien d’autre.</li>
+      <li>Generate token, copie la clé et colle-la ci-dessus.</li></ol>
+      <p class="tiny muted">La clé reste sur ce téléphone et n’est jamais incluse dans les sauvegardes.</p></details>`}
+  </section>`;
+}
 
 export function render() {
   const s = state.settings;
@@ -14,8 +40,9 @@ export function render() {
   const sw = (k, label, sub = '') => `<label class="switch"><span>${label}${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span><input type="checkbox" data-c="set-toggle" data-k="${k}" ${s[k] ? 'checked' : ''}></label>`;
   return `<header class="page-head"><h1>Réglages</h1></header>
   <div class="section-title">Sauvegarde</div>
-  <section class="card ${!lastB && state.history.length >= 3 ? 'warn-card' : ''}">
-    <p class="small">Tes données sont enregistrées <b>uniquement sur ce téléphone</b>. Exporte une sauvegarde régulièrement (Google Drive, e-mail…).</p>
+  ${githubCard()}
+  <section class="card mt ${!lastB && state.history.length >= 3 && !ghConfig().token ? 'warn-card' : ''}">
+    <p class="small">Tes données sont enregistrées sur ce téléphone. Tu peux aussi exporter un fichier (Google Drive, e-mail…).</p>
     <p class="small muted">Dernière sauvegarde : <b>${lastB ? esc(relDay(lastB)) : 'jamais'}</b> · ${state.history.length} séance${state.history.length > 1 ? 's' : ''} enregistrée${state.history.length > 1 ? 's' : ''}
     · stockage ${persisted ? 'protégé' : 'standard'}</p>
     <div class="row gap mt"><button class="btn primary grow" data-a="exp">${icon('download', 's')} Exporter</button>
@@ -30,7 +57,7 @@ export function render() {
     ${sw('sound', 'Son à la fin du repos')}
     ${sw('vibrate', 'Vibration à la fin du repos')}
     ${sw('keepAwake', 'Garder l’écran allumé', 'Recommandé : le chrono reste précis et l’alerte sonne.')}
-    ${sw('notify', 'Notification si l’app est en arrière-plan', 'Nécessite ton autorisation.')}
+    ${sw('notify', 'Notification de fin de repos', 'Quand l’app est en arrière-plan ou l’écran éteint (son et vibration du téléphone). Ne coupe pas ta musique ni tes podcasts. Nécessite ton autorisation.')}
   </section>
 
   <div class="section-title">Charges (lb)</div>
@@ -79,6 +106,37 @@ export const actions = {
     }
   },
   'imp': () => $('#imp-file').click(),
+  'gh-save': async el => {
+    const repo = $('#gh-repo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+    const token = $('#gh-token').value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { toast('Nom de dépôt attendu : compte/nom'); return; }
+    if (!token && !ghConfig().token) { toast('Colle ta clé d’accès GitHub.'); return; }
+    setGhConfig({ repo, ...(token ? { token } : {}), lastError: null });
+    el.disabled = true; el.textContent = 'Envoi…';
+    try { await pushBackup('Connexion de l’app Fonte'); toast('Connecté : sauvegarde envoyée sur GitHub'); }
+    catch (e) { toast(esc(e.message), 4000); }
+    rerender();
+  },
+  'gh-push': async el => {
+    el.disabled = true;
+    try { await pushBackup(); toast('Sauvegarde envoyée sur GitHub'); } catch (e) { toast(esc(e.message), 4000); }
+    rerender();
+  },
+  'gh-pull': async () => {
+    try {
+      const obj = await pullBackup();
+      const err = validateImport(obj);
+      if (err) { toast(err); return; }
+      const ok = await confirmSheet('Restaurer depuis GitHub ?', `${obj.history.length} séance(s) dans la sauvegarde. Les données actuelles de ce téléphone seront remplacées.`, 'Restaurer', true);
+      if (!ok) return;
+      replaceState(obj); toast('Sauvegarde GitHub restaurée'); go('#/');
+    } catch (e) { toast(esc(e.message), 4000); }
+  },
+  'gh-forget': async () => {
+    const ok = await confirmSheet('Oublier la clé ?', 'La sauvegarde automatique s’arrête sur ce téléphone. Tes sauvegardes restent dans le dépôt GitHub.', 'Oublier', true);
+    if (!ok) return;
+    setGhConfig({ token: '', lastSync: null, lastError: null }); rerender();
+  },
   'persist': async () => { persisted = await requestPersistence(); toast(persisted ? 'Stockage protégé' : 'Le navigateur n’a pas accordé la protection (elle est souvent accordée après installation de l’app).'); rerender(); },
   'reset-prog': async () => {
     const ok = await confirmSheet('Réinitialiser le programme ?', 'Tes modifications de séances seront perdues. L’historique est conservé.', 'Réinitialiser', true);
@@ -104,6 +162,7 @@ export const changes = {
     if (k === 'keepAwake') keepAwake(el.checked && !!state.active && location.hash.startsWith('#/workout'));
     if (k === 'deloadAuto' || k === 'warmupGuide') rerender();
   },
+  'gh-auto': el => { setGhConfig({ auto: el.checked }); rerender(); },
   'set-num': el => { const v = parseFloat(String(el.value).replace(',', '.')); if (!isNaN(v) && v > 0) { state.settings[el.dataset.k] = v; save(); } },
   'set-plates': el => {
     const arr = String(el.value).split(/[,;\s]+/).map(x => parseFloat(x.replace(',', '.'))).filter(x => x > 0);

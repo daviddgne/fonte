@@ -175,7 +175,7 @@ export const EXERCISES = [
     errors: ['Dos qui s’arrondit pour descendre plus bas.', 'Barre qui s’éloigne des jambes.', 'Genoux qui se plient trop (cela devient un soulevé de terre classique).', 'Hyperextension du bas du dos en haut.'],
     tips: ['L’amplitude utile s’arrête là où le dos ne peut plus rester neutre.'],
     videos: [V('_oyxCn2iSjU', 'HOW TO DO ROMANIAN DEADLIFTS (RDLs): Build Beefy Hamstrings With Perfect Technique', 'Jeff Nippard', '6:22', 'en')],
-    alts: ['seatedlegcurl', 'legcurl', 'hipthrust'],
+    alts: ['seatedlegcurl', 'legcurl'],
     ref: 'https://exrx.net/WeightExercises/Hamstrings/BBStrBackStrLegDeadlift'
   },
   {
@@ -194,7 +194,7 @@ export const EXERCISES = [
     tips: ['Repars de zéro à chaque répétition (pas de rebond).', 'Garde 2 à 3 répétitions en réserve : la technique se dégrade vite en fin de série.'],
     morpho: 'Des bras longs facilitent le soulevé de terre ; un buste long et des bras courts obligent à un départ plus incliné. La position de départ varie donc d’une personne à l’autre.',
     videos: [V('nkzKGyk8U0k', 'Soulevé De Terre | DeadLift | MUSCULATION du DOS', 'Nassim Sahili', '5:55')],
-    alts: ['rdl', 'hipthrust'],
+    alts: ['rdl'],
     ref: 'https://exrx.net/WeightExercises/GluteusMaximus/BBDeadlift'
   },
   {
@@ -263,7 +263,7 @@ export const EXERCISES = [
     tips: ['Ajoute un disque ou une barre sur les hanches pour progresser.'],
     videos: [],
     search: 'pont fessier technique',
-    alts: ['hipthrust'],
+    alts: ['slglutebridge', 'abduction'],
     ref: 'https://exrx.net/WeightExercises/GluteusMaximus/STHipBridge'
   },
   // ───────────────────────── MOLLETS ─────────────────────────
@@ -562,6 +562,131 @@ export const EXERCISES = [
     videos: [V('-tN1VtiY0oM', 'Les conseils FITNASS | Fentes, Mollets, Abdos...', 'Nassim Sahili', '4:49')],
     alts: ['cablecrunch', 'reversecrunch'],
     ref: 'https://exrx.net/WeightExercises/RectusAbdominis/BWCrunch'
+  },
+  // ───────────────────────── FESSIERS (machine) ─────────────────────────
+  {
+    id: 'abduction', name: 'Abduction de hanche à la machine', group: 'Fessiers', equipment: 'Machine à abducteurs (assis)', kind: 'machine', load: 'total', increment: 5,
+    muscles: { primary: ['gluteMed'], secondary: [], stabilizers: [] },
+    steps: ['Assis, dos contre le dossier, coussins contre l’extérieur des genoux.', 'Écarte les jambes en contrôlant, jusqu’à l’amplitude maximale confortable.', 'Marque 1 seconde de pause jambes écartées.', 'Reviens lentement sans laisser les plaques se toucher.'],
+    errors: ['Donner des à-coups ou utiliser l’élan.', 'Décoller les fesses du siège pour finir le mouvement.'],
+    tips: ['Muscles : classement ExRx de l’abduction de hanche assise à la machine (moyen et petit fessier).'],
+    videos: [],
+    search: 'abduction machine fessiers',
+    alts: ['glutebridge']
+  },
+  // ───────────────────────── MAISON (sans matériel) ─────────────────────────
+  // load 'none' : poids du corps, pas de charge à noter. Progression en répétitions puis variante plus difficile (champ harder).
+  {
+    id: 'pushup', name: 'Pompes', group: 'Pectoraux', equipment: 'Sol', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    muscles: { primary: ['pecs'], secondary: ['pecsUpper', 'deltAnt', 'triceps'], stabilizers: ['abs', 'obliques', 'serratus'] },
+    steps: ['Mains au sol un peu plus larges que les épaules, corps gainé de la tête aux talons.', 'Descends la poitrine près du sol, coudes à environ 45° du corps.', 'Pousse le sol pour remonter, sans casser l’alignement.'],
+    errors: ['Bassin qui s’affaisse ou fesses trop hautes.', 'Coudes écartés à 90° (épaules en souffrance).', 'Amplitude partielle.'],
+    tips: ['Plus facile : mains sur une table ou un lit.', 'Plus difficile : descente en 3 s, pause 1 s en bas, puis pompes pieds surélevés.'],
+    harder: 'Ralentis la descente (3 s) ou passe aux pompes pieds surélevés.',
+    videos: [], search: 'pompes technique',
+    alts: ['declinepushup']
+  },
+  {
+    id: 'declinepushup', name: 'Pompes pieds surélevés', group: 'Pectoraux', equipment: 'Chaise, canapé ou lit', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    muscles: { primary: ['pecsUpper'], secondary: ['pecs', 'deltAnt', 'triceps'], stabilizers: ['abs', 'obliques', 'serratus'] },
+    steps: ['Pieds sur un support stable (chaise, canapé, lit), mains au sol un peu plus larges que les épaules.', 'Corps gainé : descends le haut de la poitrine vers le sol.', 'Pousse pour remonter en gardant le bassin aligné.'],
+    errors: ['Bassin qui s’affaisse.', 'Tête qui plonge vers le sol avant la poitrine.'],
+    tips: ['Plus le support est haut, plus les épaules et le haut des pectoraux travaillent.'],
+    harder: 'Surélève davantage les pieds ou fais une pause de 2 s en bas.',
+    videos: [], search: 'pompes pieds surélevés technique',
+    alts: ['pushup', 'pikepushup']
+  },
+  {
+    id: 'pikepushup', name: 'Pompes pike (épaules)', group: 'Épaules', equipment: 'Sol', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    muscles: { primary: ['deltAnt'], secondary: ['deltLat', 'triceps', 'pecsUpper'], stabilizers: ['abs', 'serratus'] },
+    steps: ['Position en V inversé : mains au sol largeur d’épaules, hanches hautes, jambes aussi tendues que possible.', 'Plie les coudes pour amener le haut de la tête vers le sol, devant les mains.', 'Pousse pour revenir en V.'],
+    errors: ['Coudes très écartés.', 'Descendre le bassin (ça redevient une pompe classique).'],
+    tips: ['Si l’épaule ou l’omoplate proteste : remplace par des pompes classiques.'],
+    harder: 'Pieds surélevés sur une chaise (hanches encore plus hautes).',
+    videos: [], search: 'pike push up technique',
+    alts: ['declinepushup', 'pushup']
+  },
+  {
+    id: 'bwsquat', name: 'Squat au poids du corps (tempo)', group: 'Jambes', equipment: 'Aucun', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    img: { src: '0122', ext: 'svg', seq: ['t', 'r'], labels: ['Départ : debout', 'Position basse'], note: 'Illustration avec barre : même mouvement, ici sans charge.' },
+    muscles: { primary: ['quads'], secondary: ['glutes', 'adductors', 'soleus'], stabilizers: ['hamstrings', 'erectors', 'abs', 'obliques'] },
+    steps: ['Pieds à largeur d’épaules, pointes légèrement ouvertes, bras devant pour l’équilibre.', 'Descends en 3 secondes, genoux dans l’axe des pieds, talons au sol.', 'Descends aussi bas que le genou le permet sans douleur.', 'Remonte normalement.'],
+    errors: ['Genoux qui rentrent.', 'Talons qui décollent.', 'Descente trop rapide (le tempo fait la difficulté sans charge).'],
+    harder: 'Descente en 4 s avec pause de 2 s en bas, ou passe aux fentes bulgares.',
+    videos: [], search: 'squat poids du corps technique',
+    alts: ['bwlunge', 'bwbulgarian']
+  },
+  {
+    id: 'bwlunge', name: 'Fentes arrière au poids du corps', group: 'Jambes', equipment: 'Aucun', kind: 'bodyweight', load: 'none', increment: 0, unilateral: true, home: true,
+    img: { src: '0129', ext: 'svg', seq: ['t', 'r'], labels: ['Départ', 'Position basse'], note: 'Illustration avec haltères : même mouvement, ici sans charge.' },
+    muscles: { primary: ['glutes'], secondary: ['quads', 'adductors', 'soleus'], stabilizers: ['hamstrings', 'calves', 'erectors', 'obliques'] },
+    steps: ['Debout, pieds à largeur de hanches.', 'Grand pas en arrière, descends jusqu’à ce que le genou arrière frôle le sol.', 'Le poids reste sur la jambe avant.', 'Remonte en poussant sur la jambe avant.'],
+    errors: ['Pas trop court (talon avant qui décolle).', 'Genou avant qui rentre.'],
+    tips: ['La fente arrière est en général plus douce pour le genou que la fente avant.'],
+    harder: 'Descente en 3 s, ou passe aux fentes bulgares.',
+    videos: [], search: 'fente arrière poids du corps technique',
+    alts: ['bwbulgarian', 'bwsquat']
+  },
+  {
+    id: 'bwbulgarian', name: 'Fentes bulgares au poids du corps', group: 'Jambes', equipment: 'Chaise ou canapé', kind: 'bodyweight', load: 'none', increment: 0, unilateral: true, home: true,
+    img: { src: '0129', ext: 'svg', seq: ['t', 'r'], labels: ['Départ', 'Position basse'], note: 'Illustration la plus proche : fente arrière. Ici, le pied arrière repose sur une chaise ou un canapé.' },
+    muscles: { primary: ['glutes'], secondary: ['quads', 'adductors', 'soleus'], stabilizers: ['hamstrings', 'calves', 'erectors'] },
+    steps: ['Dos à une chaise stable, pose le dessus du pied arrière dessus.', 'Pied avant assez loin pour que le genou reste stable.', 'Descends verticalement jusqu’à ce que la cuisse avant soit proche de l’horizontale.', 'Remonte en poussant dans le pied avant. Toutes les répétitions d’une jambe, puis l’autre.'],
+    errors: ['Pied avant trop proche (talon qui décolle).', 'Genou avant qui rentre.'],
+    tips: ['Genou sensible : réduis l’amplitude ou reviens aux fentes arrière.'],
+    harder: 'Descente en 3 s avec pause de 1 s en bas.',
+    videos: [], search: 'fente bulgare poids du corps technique',
+    alts: ['bwlunge', 'bwsquat']
+  },
+  {
+    id: 'slglutebridge', name: 'Pont fessier sur une jambe', group: 'Fessiers', equipment: 'Sol', kind: 'bodyweight', load: 'none', increment: 0, unilateral: true, home: true,
+    img: { src: '0109', ext: 'svg', seq: ['r', 't'], labels: ['Départ', 'Hanches tendues'], note: 'Illustration sur deux jambes : ici, une jambe reste tendue en l’air.' },
+    muscles: { primary: ['glutes'], secondary: ['hamstrings'], stabilizers: ['erectors', 'abs', 'obliques'] },
+    steps: ['Allongé sur le dos, un pied à plat, l’autre jambe tendue en l’air.', 'Pousse dans le talon pour monter les hanches jusqu’à l’alignement épaule-hanche-genou.', 'Serre le fessier 1 seconde en haut.', 'Redescends lentement. Toutes les répétitions d’un côté, puis l’autre.'],
+    errors: ['Bassin qui bascule d’un côté.', 'Cambrer le bas du dos en haut.'],
+    harder: 'Épaules surélevées sur le bord d’un canapé (hip thrust sur une jambe) ou pause de 3 s en haut.',
+    videos: [], search: 'pont fessier une jambe technique',
+    alts: ['glutebridge']
+  },
+  {
+    id: 'sliderlegcurl', name: 'Leg curl glissé au sol', group: 'Ischios', equipment: 'Sol lisse + serviette ou chaussettes', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    muscles: { primary: ['hamstrings'], secondary: ['calves'], stabilizers: ['glutes', 'abs'] },
+    steps: ['Allongé sur le dos, talons sur une serviette (ou en chaussettes) sur un sol lisse.', 'Monte les hanches en pont.', 'Hanches hautes, tire les talons vers les fesses.', 'Repousse lentement les pieds (3 s) en gardant les hanches décollées.'],
+    errors: ['Hanches qui retombent pendant le mouvement.', 'Retour trop rapide (c’est la phase la plus efficace).'],
+    tips: ['Plus facile : hanches au sol, ou seulement la phase de retour.'],
+    harder: 'Une jambe à la fois.',
+    videos: [], search: 'slider leg curl serviette technique',
+    alts: ['slglutebridge']
+  },
+  {
+    id: 'proneytw', name: 'Y-T-W allongé au sol', group: 'Dos', equipment: 'Sol', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    muscles: { primary: ['traps', 'deltPost'], secondary: ['rotators'], stabilizers: ['erectors'] },
+    steps: ['À plat ventre, front posé sur une serviette.', 'Bras en Y, pouces vers le haut : décolle les bras 2 s en serrant les omoplates.', 'Même chose bras en T, puis en W (coudes pliés, mains près des épaules).', 'Une répétition = Y + T + W.'],
+    errors: ['Lever avec le bas du dos plutôt qu’avec les omoplates.', 'Hausser les épaules vers les oreilles.'],
+    tips: ['Doux pour l’omoplate : amplitude sans douleur uniquement.', 'Remplace en partie le travail de tirage, impossible sans matériel.'],
+    harder: 'Pause de 3 s dans chaque position.',
+    videos: [], search: 'Y T W au sol exercice',
+    alts: ['superman']
+  },
+  {
+    id: 'superman', name: 'Superman (extension du dos au sol)', group: 'Dos', equipment: 'Sol', kind: 'bodyweight', load: 'none', increment: 0, home: true,
+    muscles: { primary: ['erectors'], secondary: ['glutes', 'hamstrings'], stabilizers: [] },
+    steps: ['À plat ventre, bras tendus devant, regard vers le sol.', 'Décolle bras et jambes de quelques centimètres en serrant les fessiers.', 'Tiens 2 secondes.', 'Redescends lentement.'],
+    errors: ['Monter trop haut en cambrant fort.', 'Relever la tête (nuque en tension).'],
+    tips: ['Amplitude modeste : le but est de gainer le dos, pas de se cambrer.'],
+    harder: 'Tenue de 4 s en haut.',
+    videos: [], search: 'superman exercice dos',
+    alts: ['proneytw']
+  },
+  {
+    id: 'slcalf', name: 'Mollets sur une jambe (marche)', group: 'Mollets', equipment: 'Marche d’escalier', kind: 'bodyweight', load: 'none', increment: 0, unilateral: true, home: true,
+    img: { src: '0282', ext: 'svg', seq: ['r', 't'], labels: ['Talon en bas (étirement)', 'Sur la pointe du pied'], note: 'Illustration à la machine : ici sur une marche, une main au mur pour l’équilibre.' },
+    muscles: { primary: ['calves'], secondary: ['soleus'], stabilizers: [] },
+    steps: ['Avant du pied sur une marche, talon dans le vide, une main au mur.', 'Descends le talon au maximum, pause d’1 seconde.', 'Monte sur la pointe au maximum, pause d’1 seconde.', 'Toutes les répétitions d’un pied, puis l’autre.'],
+    errors: ['Rebondir en bas.', 'Plier le genou pour s’aider.'],
+    harder: 'Descente en 3 s et pause de 2 s en bas.',
+    videos: [], search: 'mollets une jambe marche',
+    alts: []
   }
 ];
 

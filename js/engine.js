@@ -82,10 +82,10 @@ export function afterSet(w, uid) {
   const next = nextStep(w);
   if (!next) return { finished: true, rest: 0, next: null, chain: false };
   const b = blockOf(w, uid);
-  if (b && b.superset && b.items.some(i => i.uid === next.uid)) {
-    const idxDone = b.items.findIndex(i => i.uid === uid);
-    const idxNext = b.items.findIndex(i => i.uid === next.uid);
-    if (idxNext > idxDone) return { finished: false, rest: 0, next, chain: true };
+  // Superset : on enchaîne sans repos tant que l'autre exercice n'a pas fait sa série de ce tour
+  // (fonctionne aussi si l'on commence par le 2e exercice).
+  if (b && b.superset && next.uid !== uid && b.items.some(i => i.uid === next.uid) && doneCount(w, next.uid) < doneCount(w, uid)) {
+    return { finished: false, rest: 0, next, chain: true };
   }
   const rest = b ? Math.max(...b.items.map(i => i.rest || 0)) : 0;
   return { finished: false, rest, next, chain: false };
@@ -123,12 +123,62 @@ export function suggestion(history, item, increment = 5) {
   if (allMax && topLoad > 0) {
     return { load: topLoad + increment, reps: Array(item.sets).fill(rmin), reason: 'increase', last };
   }
+  // Poids du corps sans lest : au haut de la fourchette, on passe à une variante plus difficile.
+  if (allMax && topLoad === 0) {
+    return { load: 0, reps: Array(item.sets).fill(rmax), reason: 'harder', last };
+  }
+  // Toutes les séries jugées « faciles » près du haut de la fourchette : augmentation anticipée.
+  const fullSets = work.length >= Math.min(item.sets, last.planned?.sets || item.sets);
+  if (fullSets && topLoad > 0 && work.every(s => s.feel === 'easy' && s.reps >= rmax - 2 && (s.load || 0) >= topLoad)) {
+    return { load: topLoad + increment, reps: Array(item.sets).fill(rmin), reason: 'easy', last };
+  }
   const reps = Array.from({ length: item.sets }, (_, k) => {
     const prev = work[k] || work[work.length - 1];
     const base = prev && (prev.load || 0) === topLoad ? prev.reps : (atTop[0]?.reps ?? rmin);
     return Math.min(rmax, Math.max(rmin, base + 1));
   });
   return { load: topLoad || item.load || null, reps, reason: 'reps', last };
+}
+
+// Nombre de séances consécutives (les plus récentes) où l'exercice a été marqué douloureux.
+export function painStreak(history, exId) {
+  let n = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const e = history[i].entries.find(x => x.ex === exId && x.sets.length);
+    if (!e) continue;
+    if (e.sets.some(s => s.pain)) n++; else break;
+  }
+  return n;
+}
+
+// Stagnation : aucune amélioration du 1RM estimé sur les `n` dernières séances de l'exercice
+// par rapport au meilleur résultat antérieur. Les semaines de décharge sont ignorées.
+// Repère pratique (pas une règle officielle) ; voir les explications dans l'onglet Programme.
+export function stagnation(history, exId, n = 3) {
+  const bests = [];
+  for (const h of history) {
+    if (/décharge/i.test(h.phase || '')) continue;
+    const e = h.entries.find(x => x.ex === exId && x.sets.length);
+    if (e) bests.push(Math.max(...e.sets.map(s => e1rm(s.load, s.reps) || s.reps)));
+  }
+  if (bests.length < n + 1) return null;
+  const before = Math.max(...bests.slice(0, -n));
+  const recent = Math.max(...bests.slice(-n));
+  return recent <= before + 0.01 ? { sessions: n, best: before } : null;
+}
+
+// Séries effectives par groupe musculaire (muscle principal uniquement) depuis `since`.
+export function setsPerGroup(history, getEx, groupOf, since = 0) {
+  const out = {};
+  for (const h of history) {
+    if (h.start < since) continue;
+    for (const e of h.entries) {
+      if (!e.sets.length) continue;
+      const groups = new Set((getEx(e.ex)?.muscles?.primary || []).map(groupOf));
+      for (const g of groups) out[g] = (out[g] || 0) + e.sets.length;
+    }
+  }
+  return out;
 }
 
 // Valeurs proposées pour la série `set` (1-based) d'un exercice dans la séance en cours.
@@ -172,7 +222,7 @@ export function summarize(w, history) {
   const entries = w.items.map(it => ({
     uid: it.uid, ex: it.ex, name: it.name,
     planned: { sets: it.sets, reps: it.reps },
-    sets: (w.log[it.uid] || []).map(s => ({ load: s.load, reps: s.reps, pain: !!s.pain, ts: s.ts }))
+    sets: (w.log[it.uid] || []).map(s => ({ load: s.load, reps: s.reps, pain: s.pain || false, ...(s.feel ? { feel: s.feel } : {}), ts: s.ts }))
   }));
   const volume = entries.reduce((v, e) => v + e.sets.reduce((a, s) => a + (s.load || 0) * s.reps, 0), 0);
   const records = [];
