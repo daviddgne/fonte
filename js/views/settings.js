@@ -5,7 +5,7 @@ import { tabbar } from './common.js';
 import { keepAwake } from './workout.js';
 import { ghConfig, setGhConfig, pushBackup, pullBackup } from '../sync.js';
 
-export const APP_VERSION = '1.3';
+export const APP_VERSION = '1.4';
 let persisted = null;
 
 function githubCard() {
@@ -39,6 +39,7 @@ export function render() {
   const lastB = s.lastBackup;
   const sw = (k, label, sub = '') => `<label class="switch"><span>${label}${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span><input type="checkbox" data-c="set-toggle" data-k="${k}" ${s[k] ? 'checked' : ''}></label>`;
   return `<header class="page-head"><h1>Réglages</h1></header>
+  <section class="card"><label class="field" style="margin-top:0"><span>Ton prénom (pour l’accueil, reste sur ce téléphone)</span><input type="text" value="${esc(s.firstName || '')}" data-c="set-name" maxlength="30" autocomplete="given-name"></label></section>
   <div class="section-title">Sauvegarde</div>
   ${githubCard()}
   <section class="card mt ${!lastB && state.history.length >= 3 && !ghConfig().token ? 'warn-card' : ''}">
@@ -163,6 +164,7 @@ export const changes = {
     if (k === 'deloadAuto' || k === 'warmupGuide') rerender();
   },
   'gh-auto': el => { setGhConfig({ auto: el.checked }); rerender(); },
+  'set-name': el => { state.settings.firstName = String(el.value).trim().slice(0, 30); save(); },
   'set-num': el => { const v = parseFloat(String(el.value).replace(',', '.')); if (!isNaN(v) && v > 0) { state.settings[el.dataset.k] = v; save(); } },
   'set-plates': el => {
     const arr = String(el.value).split(/[,;\s]+/).map(x => parseFloat(x.replace(',', '.'))).filter(x => x > 0);

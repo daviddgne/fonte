@@ -118,6 +118,25 @@ export function confirmSheet(title, text, okLabel = 'Confirmer', danger = false)
 export const rerender = () => window.dispatchEvent(new Event('fonte:render'));
 export const go = h => { if (location.hash === h) rerender(); else location.hash = h; };
 
+// Petite pluie de confettis (fin de séance, record).
+export function celebrate(n = 36) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  const colors = ['#ff6b35', '#ff9a6e', '#f7c948', '#f4f4f5', '#ff5a24'];
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('i');
+    c.style.left = Math.random() * 100 + '%';
+    c.style.background = colors[i % colors.length];
+    c.style.animationDelay = Math.random() * .35 + 's';
+    c.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px');
+    c.style.setProperty('--rot', (Math.random() * 720 - 360) + 'deg');
+    box.appendChild(c);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 2300);
+}
+
 export function haptic(pattern = 15) {
   try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignoré */ }
 }

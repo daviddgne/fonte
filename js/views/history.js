@@ -42,7 +42,7 @@ function progressTab(H) {
   // Régularité : séances par semaine sur 8 semaines.
   const wk = Array.from({ length: 8 }, (_, i) => { const s = weekStart(now) - (7 - i) * 7 * 86400000; return H.filter(h => h.start >= s && h.start < s + 7 * 86400000).length; });
   const wmax = Math.max(4, ...wk);
-  html += `<div class="section-title">Régularité · séances par semaine</div><section class="card"><div class="wk-bars">${wk.map((n, i) => `<div><i style="height:${n / wmax * 100}%" class="${n >= 3 ? 'ok' : ''}"></i><b class="num">${n}</b><small>${i === 7 ? 'cette' : 'S-' + (7 - i)}</small></div>`).join('')}</div></section>`;
+  html += `<div class="section-title">Régularité · séances par semaine</div><section class="card"><div class="wk-bars">${wk.map((n, i) => `<div><i style="height:${n / wmax * 100}%" class="${n >= 3 ? 'ok' : n >= 2 ? 'mid' : ''}"></i><b class="num">${n}</b><small>${i === 7 ? 'cette' : 'S-' + (7 - i)}</small></div>`).join('')}</div></section>`;
 
   // Forme du jour.
   const ci = H.filter(h => h.checkin?.form);

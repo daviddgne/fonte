@@ -3,7 +3,7 @@
 // (la nouvelle version est utilisée au lancement suivant).
 import { EXERCISES } from './js/data/exercises.js';
 
-const CACHE = 'fonte-v5';
+const CACHE = 'fonte-v6';
 const CORE = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/engine.js', './js/ui.js', './js/chart.js', './js/muscles.js', './js/sync.js',

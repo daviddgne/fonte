@@ -1,7 +1,7 @@
 // Écran « Séance en cours » + moteur d'exécution (chrono, repos, supersets, alertes).
 import { state, save, getSession, getEx, allExercises, currentPhase, cycleWeek, setLoadMode } from '../store.js';
 import { blocks, effectiveSets, nextStep, afterSet, progress, doneSets, totalSets, doneCount, suggestion, prefill, warmupSets, platesPerSide, summarize, roundTo, painStreak, stagnation } from '../engine.js';
-import { icon, esc, fmtClock, fmtRest, fmtLb, fmtDateShort, toast, sheet, closeSheet, confirmSheet, haptic, go, rerender, $, $$, num } from '../ui.js';
+import { icon, esc, fmtClock, fmtRest, fmtLb, fmtDateShort, toast, sheet, closeSheet, confirmSheet, haptic, go, rerender, $, $$, num, celebrate } from '../ui.js';
 import { repsLabel, LOAD_MODES, loadMode, shortsUrl, shortsQuery, PAIN_ZONES, PAIN_LEVELS, SIDES, painText, MOODS } from './common.js';
 import { warmupFor, PAIN_WARMUPS } from '../data/program.js';
 import { autoBackup } from '../sync.js';
@@ -625,8 +625,9 @@ export const actions = {
     state.history.push(rec);
     state.active = null;
     save(); syncRestToSW(); closeSheet(); keepAwake(false);
-    toast('Séance enregistrée');
+    toast(rec.records?.length ? `🏆 ${rec.records.length} nouveau${rec.records.length > 1 ? 'x' : ''} record${rec.records.length > 1 ? 's' : ''} ! Séance enregistrée` : 'Bien joué ! Séance enregistrée');
     go('#/history/' + rec.id);
+    celebrate(rec.records?.length ? 60 : 36);
     autoBackup(`Séance ${rec.sessionName} du ${new Date(rec.start).toLocaleDateString('fr-FR')}`)
       .then(ok => { if (ok === true) toast('Séance enregistrée · sauvegardée sur GitHub'); else if (ok === false) toast('Sauvegarde GitHub impossible : nouvel essai au prochain lancement.'); });
   }

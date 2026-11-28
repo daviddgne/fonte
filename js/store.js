@@ -23,6 +23,7 @@ export function defaultSettings() {
     keepAwake: true,
     notify: true,
     vacation: null,
+    firstName: '',
     defaultIncrement: 5,
     barWeight: 45,
     plates: [45, 35, 25, 10, 5, 2.5],
